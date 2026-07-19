@@ -1,0 +1,23 @@
+const assert = require('assert');
+const Module = require('module');
+const original = Module._load;
+Module._load = function (request, parent, isMain) {
+  if (request === 'electron') return { screen: {} };
+  return original.call(this, request, parent, isMain);
+};
+require('typescript').transpile(require('fs').readFileSync('src/agents/spatial-context.ts', 'utf8'));
+const ts = require('typescript');
+const source = require('fs').readFileSync('src/agents/spatial-context.ts', 'utf8');
+const js = ts.transpile(source, { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 });
+const mod = { exports: {} };
+new Function('require', 'module', 'exports', js)((id) => id === 'electron' ? { screen: {} } : id.includes('native-core') ? {} : id.includes('/uia') ? {} : require(id), mod, mod.exports);
+const { resolveSpatialReference } = mod.exports;
+const element = { id:1,name:'Save',type:'Button',automationId:'save',className:'',x:90,y:90,width:40,height:30,cx:110,cy:105,physCx:110,physCy:105,runtimeId:'1',source:'uia' };
+const context = { foregroundProcess:'app',foregroundWindowTitle:'Document',foregroundHwnd:'0x1',displayId:'1',displayBounds:{x:0,y:0,width:1000,height:800},cursorX:100,cursorY:100,cursorRelativeRegion:'top-left',nearbyElements:[element],timestamp:Date.now() };
+assert.strictEqual(resolveSpatialReference('click this', context).target.label, 'Save');
+assert.strictEqual(resolveSpatialReference('open it', context).requiresClarification, true);
+context.lastTarget = { kind:'folder',label:'My Creations',value:'D:\\My Creations',foregroundHwnd:'0x1',confirmedAt:Date.now() };
+assert.strictEqual(resolveSpatialReference('open it', context).target.value, 'D:\\My Creations');
+assert.strictEqual(resolveSpatialReference('click this', { ...context, nearbyElements:[element,{...element,id:2,name:'Other'}] }).requiresClarification, true);
+assert.strictEqual(resolveSpatialReference('open it', { ...context, timestamp:Date.now()-16000 }).requiresClarification, true);
+console.log('5 spatial context checks passed');

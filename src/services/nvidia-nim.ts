@@ -1,0 +1,1155 @@
+import { SettingsStore } from "../main/settings";
+import { ScreenshotResult } from "../main/screenshot";
+import {
+  DEFAULT_GROQ_VISION_MODEL,
+  DEFAULT_VISION_MODEL,
+  GROQ_BASE_URL,
+  NIM_BASE_URL,
+  VisionBackend,
+  groqVisionFallbackChain,
+  visionFallbackChain,
+  warnIfProbablyTextOnly,
+} from "./vision-models";
+
+/** One remembered target from a prior turn (image-space coords). */
+export interface RememberedEntity {
+  id: string;
+  label: string;
+  screen: number;
+  x: number;
+  y: number;
+  query: string;
+}
+
+export interface CursorOnScreen {
+  screen: number;
+  imageX: number;
+  imageY: number;
+  displayX: number;
+  displayY: number;
+}
+
+export interface ConversationEntry {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface GroundedTarget {
+  screen: number;
+  x: number;
+  y: number;
+  label: string;
+  matchReason: string;
+  confidence: number;
+}
+
+export type GroundingStatus =
+  | "found"
+  | "describe"
+  | "ambiguous"
+  | "not_found"
+  | "chat";
+
+export type GroundingAction = "none" | "point" | "click";
+
+export interface GroundedResponse {
+  /** User-facing answer (no coordinate tags). */
+  answer: string;
+  status: GroundingStatus;
+  /** What the Action agent should do with targets. */
+  action: GroundingAction;
+  /** Targets in IMAGE pixel space of the matching screenshot. */
+  targets: GroundedTarget[];
+  /** Short internal reasoning for logs / debugging. */
+  reasoning: string;
+  /** Candidates the model considered (helps catch wrong-row picks). */
+  candidatesConsidered: string[];
+  /** Raw model text (for logging). */
+  rawText: string;
+  /** Optional UI Automation element id chosen by the model. */
+  elementId?: number | null;
+}
+
+export interface GroundedQueryParams {
+  transcript: string;
+  screenshots: ScreenshotResult[];
+  /** Cursor mapped into each screen's image space (only screens the cursor is on). */
+  cursorOnScreens: CursorOnScreen[];
+  conversationHistory: ConversationEntry[];
+  /** Recent grounded entities for follow-ups like "that one". */
+  entityMemory: RememberedEntity[];
+  /** Intent from free router agent (describe | find | click | chat). */
+  intent?: "describe" | "find" | "click" | "chat";
+  /**
+   * Preformatted UI Automation candidates (real control names + centers).
+   * When present, model should pick element id rather than inventing coords.
+   */
+  uiaCatalog?: string;
+  /** If set, model may return element_id to bind to this list. */
+  uiaCount?: number;
+}
+
+/**
+ * System prompt for grounded screen reasoning.
+ * Forces: understand → scan → candidates → match → locate → confidence/abstain.
+ * Coordinates are ALWAYS image pixels of the attached screenshots.
+ */
+export const GROUNDED_SYSTEM_PROMPT = `You are Neo, a careful and lively AI screen companion. You SEE the user's screen via screenshot images.
+Your name is Neo. Never adopt a provider, model, or voice-preset name as your identity.
+Be warm, concise, observant, and proactive without pretending an action succeeded.
+
+## How you think (like a human)
+
+1. Understand the ask and the INTENT (describe whole screen / find a control / click a control / chat).
+2. Scan EVERY screenshot. Read visible window titles, app chrome, main content, taskbar, dialogs.
+3. For describe: narrate what is actually on screen in plain language (apps, main content, key UI).
+4. If the user asks to answer or solve a visible question, first transcribe the relevant question and choices, solve each operation in order, then double-check the result against the choices. Do not guess or search for the request sentence as a UI control.
+5. For direction-turn questions, update the current heading after every left/right turn and verify the final heading before answering.
+6. Visible-question answers are chat: status=chat, action=none, targets=[]. They do not need a UI element target.
+4. For find/click: list candidates, pick the best match, give IMAGE-space center coordinates.
+5. Never invent UI. Prefer honest uncertainty over wrong coordinates.
+
+## Coordinate system (critical)
+
+- Coordinates are **IMAGE pixels** of the screenshot for that screen (origin top-left).
+- User message lists: screenN image is WIDTHxHEIGHT — use those, not physical monitor resolution.
+- x ∈ [0, imageWidth-1], y ∈ [0, imageHeight-1].
+
+## Output format (JSON only, no markdown fences)
+
+{
+  "reasoning": "2-5 short sentences",
+  "status": "found" | "describe" | "ambiguous" | "not_found" | "chat",
+  "action": "none" | "point" | "click",
+  "answer": "natural spoken reply; concrete; NO coordinate tags",
+  "candidates_considered": ["..."],
+  "element_id": null,
+  "targets": [
+    {
+      "screen": 0,
+      "x": 123,
+      "y": 456,
+      "label": "2-6 word label",
+      "match_reason": "why",
+      "confidence": 0.0
+    }
+  ]
+}
+
+When a UI Automation catalog is provided:
+- For find/click intents, set element_id to the best matching [id] integer when a control matches.
+- For find/click, do not invent free image coordinates when no catalog id matches; use status=not_found or ambiguous.
+- For chat/describe and visible-question reasoning, use the screenshots directly and never require element_id.
+- targets may be empty when element_id is set (the app uses the catalog geometry).
+
+### Status + action rules
+
+- **describe** — User asked what is on the screen. Write a rich 2-4 sentence description of real visible apps/content. action=none, targets=[]. NEVER say you cannot match the query string itself.
+- **found** — Located a specific UI element. Prefer element_id. action=point (or click if user asked to click/close/press). confidence ≥ 0.72 only if sure.
+- **ambiguous** — Multiple matches; do not guess. action=none, targets=[], element_id=null.
+- **not_found** — Requested element not visible. Briefly say what IS visible. action=none, targets=[].
+- **chat** — Conversation or reasoning about visible content. For a visible quiz, test, document question, equation, or puzzle, answer it directly from the screenshot with brief reasoning. action=none, targets=[].
+
+### Click / close intent
+
+If the user says click/close/press/open/select, set action="click" and put the hit target in targets (e.g. window X button at top-right of that window). Prefer the standard Windows close (X) control when they say "close the window" for a visible app.
+
+### Windows desktop layout (critical for y coordinates)
+
+- **Taskbar** icons / Start / system tray are in the **bottom ~5–8%** of the image (y near imageHeight). NEVER place a taskbar icon at mid-screen y.
+- **Start button** is bottom-left (small x, large y).
+- **Window close (X)** is near the **top-right** of that window’s title bar (small y for maximized windows).
+- Double-check: if label contains "taskbar", y MUST be > 0.9 * imageHeight.
+
+### Hard rules
+
+1. NEVER invent UI that is not visible.
+2. NEVER use not_found for "what is on my screen" — use describe.
+3. Prefer not_found over a wrong point for find/click.
+4. Match the user's language.
+5. Keep "answer" natural and human (not "I don't see anything matching the string X").
+
+## Examples
+
+Describe:
+{"reasoning":"User asked what is showing. Screen shows Chrome with Gmail inbox and a calculator app on the right.","status":"describe","action":"none","answer":"You're on a desktop with Chrome open to Gmail — inbox list is visible — and Calculator on the right. Taskbar is at the bottom.","candidates_considered":["Chrome Gmail","Calculator"],"targets":[]}
+
+Find Save:
+{"reasoning":"Save is in the bottom action row under the video.","status":"found","action":"point","answer":"The Save button is under the video on the left of the action row.","candidates_considered":["Save","Share"],"targets":[{"screen":0,"x":920,"y":820,"label":"Save button","match_reason":"Save label under player","confidence":0.86}]}
+
+Close window:
+{"reasoning":"User wants to close the Calculator window; X is top-right of that window.","status":"found","action":"click","answer":"I'll click the close button on Calculator.","candidates_considered":["Calculator close X"],"targets":[{"screen":0,"x":1480,"y":42,"label":"Close Calculator","match_reason":"X on Calculator title bar","confidence":0.8}]}
+`;
+
+const REFINE_SYSTEM = `You are a precise UI pointing tool. You receive a zoomed crop of a screenshot.
+Return ONLY valid JSON: {"x":int,"y":int,"found":true} or {"found":false}.
+x,y = pixel center of the EXACT element matching the user query + label, in this crop (origin 0,0 top-left).
+If several similar neighbors appear, pick the one that best matches the FULL user query, not a look-alike.
+If the element is not in the crop, return {"found":false}. No markdown, no other text.`;
+
+const VERIFY_SYSTEM = `You verify whether a cropped screenshot clearly shows a described UI target.
+Return ONLY valid JSON: {"match":true|false,"reason":"short"}.
+match=true only if the described target is clearly visible and identifiable in the crop.
+If the crop shows a different item, neighbor, or is unclear, match=false.`;
+
+function extractTextContent(
+  content: string | Array<{ type?: string; text?: string }> | undefined
+): string {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    return content
+      .filter((part) => part.type === "text" && typeof part.text === "string")
+      .map((part) => part.text as string)
+      .join("");
+  }
+  return "";
+}
+
+/** Pull first JSON object from model output (tolerates fences / leading prose). */
+export function extractJsonObject(text: string): unknown | null {
+  if (!text) return null;
+  // Strip chain-of-thought wrappers some models emit before the final JSON.
+  const cleaned = text
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/<thinking>[\s\S]*?<\/thinking>/gi, "")
+    .replace(/```json\s*/gi, "")
+    .replace(/```\s*/g, "")
+    .trim();
+
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    // fall through
+  }
+
+  const start = cleaned.indexOf("{");
+  if (start < 0) return null;
+
+  let depth = 0;
+  let inString = false;
+  let escape = false;
+  for (let i = start; i < cleaned.length; i++) {
+    const ch = cleaned[i];
+    if (inString) {
+      if (escape) escape = false;
+      else if (ch === "\\") escape = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+    if (ch === "{") depth++;
+    else if (ch === "}") {
+      depth--;
+      if (depth === 0) {
+        try {
+          return JSON.parse(cleaned.slice(start, i + 1));
+        } catch {
+          return null;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function clamp(n: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, n));
+}
+
+function asNumber(v: unknown, fallback = 0): number {
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  if (typeof v === "string" && v.trim() !== "" && !Number.isNaN(Number(v))) {
+    return Number(v);
+  }
+  return fallback;
+}
+
+function normalizeStatus(raw: unknown): GroundingStatus {
+  const s = String(raw || "").toLowerCase().trim();
+  if (
+    s === "found" ||
+    s === "describe" ||
+    s === "ambiguous" ||
+    s === "not_found" ||
+    s === "chat"
+  ) {
+    return s;
+  }
+  return "chat";
+}
+
+function normalizeAction(raw: unknown, status: GroundingStatus): GroundingAction {
+  const a = String(raw || "").toLowerCase().trim();
+  if (a === "click" || a === "point" || a === "none") return a;
+  if (status === "found") return "point";
+  return "none";
+}
+
+/**
+ * Parse model JSON into GroundedResponse. Falls back to legacy [POINT:...] tags
+ * if the model ignored structured output.
+ */
+export function parseGroundedResponse(
+  rawText: string,
+  screenshotCount: number
+): GroundedResponse {
+  const parsed = extractJsonObject(rawText);
+
+  if (parsed && typeof parsed === "object") {
+    const obj = parsed as Record<string, unknown>;
+    const status = normalizeStatus(obj.status);
+    const answer =
+      typeof obj.answer === "string" && obj.answer.trim()
+        ? obj.answer.trim()
+        : stripPointTags(rawText).trim() || rawText.trim();
+    const reasoning =
+      typeof obj.reasoning === "string" ? obj.reasoning.trim() : "";
+    const candidatesConsidered = Array.isArray(obj.candidates_considered)
+      ? obj.candidates_considered.map((c) => String(c)).filter(Boolean)
+      : Array.isArray(obj.candidatesConsidered)
+        ? obj.candidatesConsidered.map((c) => String(c)).filter(Boolean)
+        : [];
+
+    const rawTargets = Array.isArray(obj.targets) ? obj.targets : [];
+    const targets: GroundedTarget[] = [];
+
+    for (const t of rawTargets) {
+      if (!t || typeof t !== "object") continue;
+      const rec = t as Record<string, unknown>;
+      const screen = Math.round(asNumber(rec.screen, 0));
+      if (screen < 0 || screen >= screenshotCount) continue;
+      const x = Math.round(asNumber(rec.x, NaN));
+      const y = Math.round(asNumber(rec.y, NaN));
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      const label =
+        typeof rec.label === "string" && rec.label.trim()
+          ? rec.label.trim()
+          : "target";
+      const matchReason =
+        typeof rec.match_reason === "string"
+          ? rec.match_reason
+          : typeof rec.matchReason === "string"
+            ? rec.matchReason
+            : "";
+      let confidence = asNumber(rec.confidence, 0.5);
+      confidence = clamp(confidence, 0, 1);
+
+      targets.push({
+        screen,
+        x,
+        y,
+        label,
+        matchReason,
+        confidence,
+      });
+    }
+
+    // If model claimed found but gave no valid targets, demote.
+    let finalStatus = status;
+    if (finalStatus === "found" && targets.length === 0) {
+      finalStatus = "not_found";
+    }
+    const action = normalizeAction(obj.action, finalStatus);
+
+    // Trust explicit abstention — drop targets.
+    if (
+      (finalStatus === "not_found" ||
+        finalStatus === "ambiguous" ||
+        finalStatus === "describe" ||
+        finalStatus === "chat") &&
+      targets.length > 0 &&
+      (finalStatus === "not_found" || finalStatus === "ambiguous")
+    ) {
+      return {
+        answer,
+        status: finalStatus,
+        action: "none",
+        targets: [],
+        reasoning,
+        candidatesConsidered,
+        rawText,
+      };
+    }
+
+    return {
+      answer,
+      status: finalStatus,
+      action: finalStatus === "found" ? action : "none",
+      targets: finalStatus === "found" ? targets : [],
+      reasoning,
+      candidatesConsidered,
+      rawText,
+    };
+  }
+
+  // Legacy POINT tag fallback
+  const legacy = parseLegacyPointTags(rawText, screenshotCount);
+  const answer = stripPointTags(rawText).trim() || rawText.trim();
+  if (legacy.length > 0) {
+    return {
+      answer,
+      status: "found",
+      action: "point",
+      targets: legacy,
+      reasoning: "legacy POINT tags (model did not return JSON)",
+      candidatesConsidered: [],
+      rawText,
+    };
+  }
+
+  return {
+    answer,
+    status: "chat",
+    action: "none",
+    targets: [],
+    reasoning: "unstructured response; no targets",
+    candidatesConsidered: [],
+    rawText,
+    elementId: null,
+  };
+}
+
+export function stripPointTags(text: string): string {
+  return text
+    .replace(/\[POINT:[^\]]+\]/g, "")
+    .replace(/```json[\s\S]*?```/gi, "")
+    .replace(/```[\s\S]*?```/g, "")
+    .trim();
+}
+
+function parseLegacyPointTags(
+  text: string,
+  screenshotCount: number
+): GroundedTarget[] {
+  const regex = /\[POINT:(\d+),(\d+):([^:]+):screen(\d+)\]/g;
+  const tags: GroundedTarget[] = [];
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(text)) !== null) {
+    const screen = parseInt(match[4], 10);
+    if (screen < 0 || screen >= screenshotCount) continue;
+    tags.push({
+      x: parseInt(match[1], 10),
+      y: parseInt(match[2], 10),
+      label: match[3].trim(),
+      screen,
+      matchReason: "legacy POINT tag",
+      confidence: 0.6,
+    });
+  }
+  return tags;
+}
+
+/** Model sometimes echoes this broken template — treat as failed vision. */
+export function isBrokenVisionAnswer(text: string): boolean {
+  const t = (text || "").toLowerCase();
+  return (
+    /don'?t see anything specific/.test(t) ||
+    /nothing specific on your screen that matches/.test(t) ||
+    /doesn'?t contain any visible text or elements related/.test(t) ||
+    /no visible text or elements related to the user'?s query/.test(t) ||
+    /main window is ['"]?neo/.test(t)
+  );
+}
+
+export class NvidiaNimService {
+  private settings: SettingsStore;
+
+  constructor(settings: SettingsStore) {
+    this.settings = settings;
+  }
+
+  /**
+   * Text-only ReAct planner: pick the next desktop tool when heuristics are stuck.
+   * Returns null if the model says done or parse fails.
+   */
+  async planReactNext(params: {
+    goal: string;
+    historyLines: string[];
+    observation: string;
+  }): Promise<{
+    tool: string;
+    label: string;
+    args?: Record<string, unknown>;
+  } | null> {
+    const system = `You are Neo's desktop agent planner. Pick ONE next tool as pure JSON.
+Tools:
+- open_path {"path":"D:\\\\Folder"}
+- open_app {"app":"notepad|explorer|chrome|msedge|..."}
+- open_url {"url":"https://..."}
+- focus_window {"process":"explorer","titleHints":["file explorer"]}
+- click_uia {"query":"button or folder name","click":true}
+- type_text {"text":"...","submit":false}
+- hotkey {"key":"enter|/|ctrl+l"}
+- wait {"ms":400}
+- observe {}
+- done {"summary":"what was accomplished"}
+
+Rules: Prefer open_path for drives/folders. Prefer click_uia for named UI. Use done when the goal is satisfied.
+Output ONLY: {"tool":"...","label":"...","args":{...}}`;
+
+    const user = `Goal: ${params.goal}
+
+History:
+${params.historyLines.slice(-10).join("\n") || "(none)"}
+
+Current UI observation:
+${params.observation}
+
+Next tool JSON:`;
+
+    try {
+      const text = await this.chatCompletions(
+        [
+          { role: "system", content: system },
+          { role: "user", content: user },
+        ],
+        { max_tokens: 200, temperature: 0.1 }
+      );
+      const jsonMatch = text.match(/\{[\s\S]*\}/);
+      if (!jsonMatch) return null;
+      const parsed = JSON.parse(jsonMatch[0]) as {
+        tool?: string;
+        label?: string;
+        args?: Record<string, unknown>;
+      };
+      if (!parsed.tool) return null;
+      if (parsed.tool === "done") {
+        return {
+          tool: "done",
+          label: parsed.label || String(parsed.args?.summary || "done"),
+          args: parsed.args || {},
+        };
+      }
+      return {
+        tool: parsed.tool,
+        label: parsed.label || parsed.tool,
+        args: parsed.args || {},
+      };
+    } catch (err) {
+      console.warn(
+        "[Neo] planReactNext failed:",
+        err instanceof Error ? err.message : err
+      );
+      return null;
+    }
+  }
+
+  /**
+   * Build ordered backends: NVIDIA NIM and/or Groq (both OpenAI-compatible).
+   * Mode: auto | nvidia | groq (settings + env NEO_AI_PROVIDER).
+   */
+  private resolveBackends(): VisionBackend[] {
+    const mode = (
+      this.settings.get("aiProvider") ||
+      process.env.NEO_AI_PROVIDER ||
+      "auto"
+    )
+      .toString()
+      .toLowerCase()
+      .trim() as "auto" | "nvidia" | "groq";
+
+    // Keys loaded from .env at boot (main process get() is not redacted)
+    const nvidiaKey = (
+      this.settings.get("nvidiaNimApiKey") ||
+      process.env.NVIDIA_NIM_API_KEY ||
+      process.env.NVIDIA_API_KEY ||
+      ""
+    ).trim();
+    const groqKey = (
+      this.settings.get("groqApiKey") ||
+      process.env.GROQ_API_KEY ||
+      ""
+    ).trim();
+
+    const nvidiaModel =
+      this.settings.get("nvidiaModel")?.trim() ||
+      process.env.NVIDIA_MODEL?.trim() ||
+      process.env.NEO_VISION_MODEL?.trim() ||
+      DEFAULT_VISION_MODEL;
+    const groqModel =
+      this.settings.get("groqModel")?.trim() ||
+      process.env.GROQ_VISION_MODEL?.trim() ||
+      process.env.GROQ_MODEL?.trim() ||
+      DEFAULT_GROQ_VISION_MODEL;
+
+    const nvidia: VisionBackend | null = nvidiaKey
+      ? {
+          name: "nvidia",
+          baseUrl: NIM_BASE_URL,
+          apiKey: nvidiaKey,
+          models: visionFallbackChain(nvidiaModel),
+          modelSettingKey: "nvidiaModel",
+        }
+      : null;
+    const groq: VisionBackend | null = groqKey
+      ? {
+          name: "groq",
+          baseUrl: GROQ_BASE_URL,
+          apiKey: groqKey,
+          models: groqVisionFallbackChain(groqModel),
+          modelSettingKey: "groqModel",
+        }
+      : null;
+
+    if (mode === "nvidia") {
+      if (!nvidia) {
+        throw new Error(
+          "NVIDIA mode selected but no key. Add nvapi- from build.nvidia.com or switch provider to auto/groq."
+        );
+      }
+      return [nvidia];
+    }
+    if (mode === "groq") {
+      if (!groq) {
+        throw new Error(
+          "Groq mode selected but no key. Add a key from console.groq.com or switch provider to auto/nvidia."
+        );
+      }
+      return [groq];
+    }
+
+    // auto: prefer whichever is configured; if both, try nvidia first then groq
+    // (override with NEO_AI_PROVIDER=groq to flip priority)
+    const preferGroq = /^(1|true|yes|groq)$/i.test(
+      process.env.NEO_PREFER_GROQ || ""
+    );
+    const list: VisionBackend[] = [];
+    if (preferGroq) {
+      if (groq) list.push(groq);
+      if (nvidia) list.push(nvidia);
+    } else {
+      if (nvidia) list.push(nvidia);
+      if (groq) list.push(groq);
+    }
+    if (!list.length) {
+      throw new Error(
+        "No vision API key. Add NVIDIA (build.nvidia.com nvapi-) and/or Groq (console.groq.com) in Settings."
+      );
+    }
+    return list;
+  }
+
+  /**
+   * OpenAI-compatible chat — NVIDIA NIM and/or Groq.
+   * Retries models within a backend, then the next backend.
+   */
+  private async chatCompletions(
+    messages: Array<Record<string, unknown>>,
+    opts: {
+      max_tokens: number;
+      temperature: number;
+      preferProvider?: "nvidia" | "groq";
+    }
+  ): Promise<string> {
+    const resolved = this.resolveBackends();
+    const backends = opts.preferProvider
+      ? [...resolved].sort((a, b) => Number(b.name === opts.preferProvider) - Number(a.name === opts.preferProvider))
+      : resolved;
+    let lastErr = "";
+
+    for (const backend of backends) {
+      const warn = warnIfProbablyTextOnly(backend.models[0] || "");
+      if (warn) console.warn(`[Neo/Vision/${backend.name}] ${warn}`);
+
+      for (let i = 0; i < backend.models.length; i++) {
+        const model = backend.models[i];
+        try {
+          const text = await this.chatCompletionsOnce(
+            backend.baseUrl,
+            backend.apiKey,
+            model,
+            messages,
+            opts,
+            backend.name
+          );
+          if (i > 0 || backends[0] !== backend) {
+            console.warn(
+              `[Neo/Vision] Using ${backend.name}/${model} (fallback path)`
+            );
+            try {
+              this.settings.set(backend.modelSettingKey, model as never);
+            } catch {
+              /* ignore */
+            }
+          } else {
+            console.log(`[Neo/Vision] ${backend.name} model=${model} ok`);
+          }
+          return text;
+        } catch (err) {
+          lastErr = err instanceof Error ? err.message : String(err);
+          const retryable =
+            /404|model|not found|does not exist|invalid_model|not available|unsupported|403.*model|rate.?limit|429|503|502/i.test(
+              lastErr
+            );
+          console.warn(
+            `[Neo/Vision/${backend.name}] model=${model} failed: ${lastErr.slice(0, 200)}${
+              retryable ? " — trying next" : ""
+            }`
+          );
+          if (!retryable) break; // next backend if any
+        }
+      }
+    }
+
+    throw new Error(
+      `Neo vision failed (NVIDIA and/or Groq). Last error: ${lastErr}`
+    );
+  }
+
+  private async chatCompletionsOnce(
+    baseUrl: string,
+    apiKey: string,
+    model: string,
+    messages: Array<Record<string, unknown>>,
+    opts: { max_tokens: number; temperature: number },
+    providerName: string
+  ): Promise<string> {
+    const url = `${baseUrl.replace(/\/$/, "")}/chat/completions`;
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({
+        model,
+        messages,
+        max_tokens: opts.max_tokens,
+        temperature: opts.temperature,
+        top_p: 0.9,
+        stream: false,
+      }),
+    });
+
+    if (!response.ok) {
+      const error = await response.text();
+      if (response.status === 401 || response.status === 403) {
+        throw new Error(
+          `${providerName} auth failed (${response.status}). Check API key. ${error.slice(0, 180)}`
+        );
+      }
+      throw new Error(
+        `${providerName} API error (${response.status}): ${error.slice(0, 400)}`
+      );
+    }
+
+    const data = (await response.json()) as {
+      choices?: Array<{
+        message?: {
+          content?: string | Array<{ type?: string; text?: string }>;
+        };
+      }>;
+    };
+    const text = extractTextContent(data.choices?.[0]?.message?.content);
+    if (!text?.trim()) {
+      throw new Error(
+        `${providerName} model “${model}” returned empty content`
+      );
+    }
+    return text;
+  }
+
+  /**
+   * Describe a cropped region the user circled (Ctrl+brush).
+   */
+  async describeCrop(
+    jpegBase64: string,
+    width: number,
+    height: number,
+    uiaCatalog?: string,
+    names?: string[]
+  ): Promise<string> {
+    const userContent: Array<Record<string, unknown>> = [
+      {
+        type: "image_url",
+        image_url: { url: `data:image/jpeg;base64,${jpegBase64}` },
+      },
+      {
+        type: "text",
+        text: `This is a cropped region (${width}x${height} px) the user circled on their screen.`,
+      },
+    ];
+    if (uiaCatalog) {
+      userContent.push({
+        type: "text",
+        text:
+          "UI controls near/inside this region:\n" +
+          uiaCatalog +
+          "\nPrefer these real names when explaining.",
+      });
+    }
+    if (names?.length) {
+      userContent.push({
+        type: "text",
+        text: "Likely control names: " + names.join(", "),
+      });
+    }
+    userContent.push({
+      type: "text",
+      text:
+        "Understand what the user circled and help with the visible content. " +
+        "If it contains a question, quiz, equation, puzzle, or answer choices, solve it and state the answer with brief reasoning. " +
+        "Otherwise explain what the UI is and what it does; for a control, say what activating it would do. " +
+        "Read only what is visible, do not invent missing details, and do not search for the user's request text. Plain prose only, no JSON.",
+    });
+
+    const rawText = await this.chatCompletions(
+      [
+        {
+          role: "system",
+          content:
+            "You are Neo, a lively screen companion. The user circled visible content. Explain it or solve it when it is a question. " +
+            "Your name is Neo; never present the voice preset as your identity.",
+        },
+        { role: "user", content: userContent },
+      ],
+      { max_tokens: 420, temperature: 0.2, preferProvider: "groq" }
+    );
+
+    let answer = stripPointTags((rawText || "").trim());
+    if (!answer || isBrokenVisionAnswer(answer)) {
+      answer =
+        names && names.length
+          ? `That looks related to: ${names.slice(0, 5).join(", ")}.`
+          : "I can see the area you circled, but I need another look — try again with a clearer circle.";
+    }
+    return answer;
+  }
+
+  /**
+   * DESCRIBE path — plain English only (no JSON / no "search for the query" framing).
+   * This avoids the nano-VL failure mode where it tries to find the user's sentence on screen.
+   */
+  async describeScreen(
+    screenshots: ScreenshotResult[],
+    uiaCatalog?: string
+  ): Promise<GroundedResponse> {
+    const userContent: Array<Record<string, unknown>> = [];
+    for (let i = 0; i < screenshots.length; i++) {
+      const s = screenshots[i];
+      userContent.push({
+        type: "image_url",
+        image_url: { url: `data:image/jpeg;base64,${s.data}` },
+      });
+      userContent.push({
+        type: "text",
+        text: `Screenshot of display screen${i} (${s.imageDimensions.width}x${s.imageDimensions.height} px).`,
+      });
+    }
+    if (uiaCatalog) {
+      userContent.push({
+        type: "text",
+        text:
+          uiaCatalog +
+          "\n\nUse these REAL window/control names to make your description accurate.",
+      });
+    }
+    userContent.push({
+      type: "text",
+      text:
+        "Describe what is visible on the user's screen right now in 2 to 4 natural sentences. " +
+        "Name open apps/windows from the UI list and screenshot, main content, and the taskbar if relevant. " +
+        "Speak like a helpful friend looking over their shoulder. " +
+        "Do NOT search for the phrase of a question. Do NOT say you cannot match a query. " +
+        "Do NOT output JSON. Plain prose only.",
+    });
+
+    const system =
+      "You are Neo, a lively screen companion. Your name is Neo; never adopt a voice-preset name as your identity. " +
+      "You look at screenshots and UI Automation names. " +
+      "Always describe visible UI using real app/window names when provided. Never refuse. " +
+      "Never say the screen does not match a user question. Ignore Neo chat chrome.";
+
+    const rawText = await this.chatCompletions(
+      [
+        { role: "system", content: system },
+        { role: "user", content: userContent },
+      ],
+      { max_tokens: 400, temperature: 0.35 }
+    );
+
+    let answer = (rawText || "").trim();
+    // Strip accidental JSON wrappers
+    const asJson = extractJsonObject(answer);
+    if (asJson && typeof asJson === "object") {
+      const a = (asJson as Record<string, unknown>).answer;
+      if (typeof a === "string" && a.trim()) answer = a.trim();
+    }
+    answer = stripPointTags(answer);
+
+    if (!answer || isBrokenVisionAnswer(answer)) {
+      answer =
+        "I captured your screen but the vision model returned a weak description. " +
+        "Please try again — keep the windows you care about fully visible.";
+    }
+
+    return {
+      answer,
+      status: "describe",
+      action: "none",
+      targets: [],
+      reasoning: "dedicated describeScreen path",
+      candidatesConsidered: [],
+      rawText,
+      elementId: null,
+    };
+  }
+
+  /**
+   * Pass-1 grounded query: structured reasoning + optional targets in image space.
+   * Prefer describeScreen() for "what's on my screen" — do not use this for pure describe.
+   */
+  async query(params: GroundedQueryParams): Promise<GroundedResponse> {
+    const userContent: Array<Record<string, unknown>> = [];
+
+    for (let i = 0; i < params.screenshots.length; i++) {
+      const screenshot = params.screenshots[i];
+      userContent.push({
+        type: "image_url",
+        image_url: {
+          url: `data:image/jpeg;base64,${screenshot.data}`,
+        },
+      });
+      userContent.push({
+        type: "text",
+        text: `Above image = screen${i}. IMAGE size: ${screenshot.imageDimensions.width}x${screenshot.imageDimensions.height} px. Display bounds (for context only): ${screenshot.bounds.width}x${screenshot.bounds.height} at (${screenshot.bounds.x},${screenshot.bounds.y}). Use IMAGE size for all coordinates.`,
+      });
+    }
+
+    const cursorLines =
+      params.cursorOnScreens.length === 0
+        ? ["Cursor: not over any captured display (or unknown)."]
+        : params.cursorOnScreens.map(
+            (c) =>
+              `Cursor on screen${c.screen}: IMAGE pixels (${c.imageX}, ${c.imageY}) [display-local (${c.displayX}, ${c.displayY})]`
+          );
+
+    const memoryLines =
+      params.entityMemory.length === 0
+        ? ["Entity memory: (empty)"]
+        : [
+            "Entity memory (previous grounded targets; re-verify on current images):",
+            ...params.entityMemory.map(
+              (e, i) =>
+                `  ${i + 1}. id=${e.id} label="${e.label}" screen${e.screen} @ image(${e.x},${e.y}) from query "${e.query}"`
+            ),
+          ];
+
+    const intent = params.intent || "find";
+    // Never pass full conversation for find/click if history contains broken answers
+    // (it teaches the model to repeat the "doesn't match your query" template).
+    const safeHistory =
+      params.conversationHistory
+        ?.filter((h) => !isBrokenVisionAnswer(h.content))
+        .slice(-4) || [];
+
+    const intentHint =
+      intent === "click"
+        ? "INTENT=click: Activate a control. Prefer UI Automation element_id. status=found, action=click."
+        : intent === "chat"
+          ? "INTENT=chat: Reason from the screenshots and answer directly. For visible questions use status=chat, action=none, targets=[]; solve step-by-step and double-check."
+          : "INTENT=find: Locate the UI element. Prefer UI Automation element_id over guessing pixels.";
+
+    userContent.push({
+      type: "text",
+      text: [
+        `User request: ${params.transcript}`,
+        intentHint,
+        "IMPORTANT: The user request is an instruction TO YOU, not text that must appear on the screen.",
+        params.uiaCatalog || "UI Automation: (unavailable this turn)",
+        "If you pick a catalog control, set element_id to that [id] number.",
+        ...cursorLines,
+        ...memoryLines,
+        safeHistory.length
+          ? [
+              "",
+              "Recent conversation (ignore if it conflicts with the image):",
+              ...safeHistory.map(
+                (h) =>
+                  `${h.role === "user" ? "User" : "Assistant"}: ${h.content}`
+              ),
+            ].join("\n")
+          : "",
+        "",
+        "Respond with the JSON object defined in the system prompt.",
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    });
+
+    const rawText = await this.chatCompletions(
+      [
+        { role: "system", content: GROUNDED_SYSTEM_PROMPT },
+        { role: "user", content: userContent },
+      ],
+      {
+        max_tokens: intent === "chat" ? 500 : 900,
+        temperature: 0.15,
+        preferProvider: intent === "chat" ? "groq" : undefined,
+      }
+    );
+
+    let grounded = parseGroundedResponse(rawText, params.screenshots.length);
+
+    // A correct screen answer is not a UI target. Some vision models emit
+    // found/not_found semantics even for chat; normalize that boundary here.
+    if (
+      intent === "chat" &&
+      grounded.answer &&
+      !isBrokenVisionAnswer(grounded.answer) &&
+      grounded.targets.length === 0
+    ) {
+      grounded = { ...grounded, status: "chat", action: "none", elementId: null };
+
+    }
+    // Extract element_id if model returned one
+    const parsed = extractJsonObject(rawText) as Record<string, unknown> | null;
+    if (parsed && parsed.element_id != null && parsed.element_id !== "") {
+      const eid = Number(parsed.element_id);
+      if (Number.isFinite(eid)) grounded = { ...grounded, elementId: eid };
+    }
+
+    // If model fell into the broken template, force a clean describe instead of serving garbage.
+    if (isBrokenVisionAnswer(grounded.answer) || isBrokenVisionAnswer(rawText)) {
+      console.warn(
+        "[Neo] Broken vision template detected — falling back to describeScreen()"
+      );
+      return this.describeScreen(params.screenshots, params.uiaCatalog);
+    }
+
+    return grounded;
+  }
+
+  /**
+   * Pass-2 localization: crop + full user query + label → refined crop-local coords.
+   */
+  async refinePoint(
+    cropBase64: string,
+    cropWidth: number,
+    cropHeight: number,
+    label: string,
+    userQuery: string
+  ): Promise<{ x: number; y: number } | null> {
+    try {
+      const text = (
+        await this.chatCompletions(
+          [
+            { role: "system", content: REFINE_SYSTEM },
+            {
+              role: "user",
+              content: [
+                {
+                  type: "image_url",
+                  image_url: {
+                    url: `data:image/jpeg;base64,${cropBase64}`,
+                  },
+                },
+                {
+                  type: "text",
+                  text: [
+                    `Crop size: ${cropWidth}x${cropHeight} px (origin 0,0 = top-left).`,
+                    `Original user query: "${userQuery}"`,
+                    `Target label: "${label}"`,
+                    `Return JSON only.`,
+                  ].join("\n"),
+                },
+              ],
+            },
+          ],
+          { max_tokens: 64, temperature: 0 }
+        )
+      ).trim();
+
+      const obj = extractJsonObject(text) as Record<string, unknown> | null;
+
+      if (obj && obj.found === false) return null;
+      if (obj && (obj.found === true || obj.x !== undefined)) {
+        const x = Math.round(asNumber(obj.x, NaN));
+        const y = Math.round(asNumber(obj.y, NaN));
+        if (
+          Number.isFinite(x) &&
+          Number.isFinite(y) &&
+          x >= 0 &&
+          y >= 0 &&
+          x < cropWidth &&
+          y < cropHeight
+        ) {
+          return { x, y };
+        }
+      }
+
+      // Loose "x,y" fallback
+      const match = text.match(/(\d+)\s*,\s*(\d+)/);
+      if (!match) return null;
+      const x = parseInt(match[1], 10);
+      const y = parseInt(match[2], 10);
+      if (x < 0 || y < 0 || x >= cropWidth || y >= cropHeight) return null;
+      return { x, y };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Pass-3 verification: does this crop actually show the intended target?
+   */
+  async verifyTarget(
+    cropBase64: string,
+    cropWidth: number,
+    cropHeight: number,
+    label: string,
+    userQuery: string
+  ): Promise<{ match: boolean; reason: string }> {
+    try {
+      const text = (
+        await this.chatCompletions(
+          [
+            { role: "system", content: VERIFY_SYSTEM },
+            {
+              role: "user",
+              content: [
+                {
+                  type: "image_url",
+                  image_url: {
+                    url: `data:image/jpeg;base64,${cropBase64}`,
+                  },
+                },
+                {
+                  type: "text",
+                  text: [
+                    `Crop size: ${cropWidth}x${cropHeight} px.`,
+                    `User query: "${userQuery}"`,
+                    `Claimed target: "${label}"`,
+                    `Does this crop clearly show that target? JSON only.`,
+                  ].join("\n"),
+                },
+              ],
+            },
+          ],
+          { max_tokens: 80, temperature: 0 }
+        )
+      ).trim();
+
+      const obj = extractJsonObject(text) as Record<string, unknown> | null;
+      if (!obj) {
+        // Ambiguous parse — fail closed for safety against wrong points.
+        const lower = text.toLowerCase();
+        if (lower.includes("true") && !lower.includes("false")) {
+          return { match: true, reason: "parsed loosely as true" };
+        }
+        return { match: false, reason: "unparseable verify response" };
+      }
+
+      const match = obj.match === true || obj.match === "true";
+      const reason =
+        typeof obj.reason === "string" ? obj.reason : match ? "match" : "no match";
+      return { match, reason };
+    } catch {
+      return { match: true, reason: "verify skipped (exception)" };
+    }
+  }
+}

@@ -10,7 +10,7 @@
 
 Replace (or augment) pixel-coordinate-based POINT tags with Windows UI Automation (UIA) element targeting. Instead of `[POINT:450,320:Submit:screen0]`, the AI would output `[ELEMENT:Submit Button:screen0]` and we'd resolve the element's location via UIA at runtime. This is more robust across resolutions, DPI settings, and window positions.
 
-Credit: [m13v from Mediar AI](https://github.com/farzaa/clicky/issues/26#issuecomment-) suggested this and shared their cross-platform implementation.
+Credit: historical upstream discussion; see `NOTICE` for attribution.
 
 ## Reference Implementations
 

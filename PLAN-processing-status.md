@@ -11,7 +11,7 @@ Claude Code
 
 ## Overview
 
-Show real-time processing stage feedback to the user while Clicky reads the screen and queries the AI — similar to the "Listening..." overlay indicator shown during push-to-talk. The user currently sees a static "Thinking..." status from the moment they submit a query until the response arrives, with no indication of which pipeline stage is running.
+Show real-time processing stage feedback to the user while Neo reads the screen and queries the AI — similar to the "Listening..." overlay indicator shown during push-to-talk. The user currently sees a static "Thinking..." status from the moment they submit a query until the response arrives, with no indication of which pipeline stage is running.
 
 ### Stages to surface
 
@@ -54,7 +54,7 @@ Show real-time processing stage feedback to the user while Clicky reads the scre
   - File: `src/renderer/chat/index.html`
   - Replace static `showStatus('Thinking...', 'thinking')` at query dispatch with dynamic stage updates:
     ```js
-    window.clicky.onStage(({ stage, label }) => {
+    window.neo.onStage(({ stage, label }) => {
       if (stage === 'done') {
         hideStatus();
       } else {
@@ -74,7 +74,7 @@ Show real-time processing stage feedback to the user while Clicky reads the scre
   - CSS pattern mirrors existing `.recording-indicator` block (lines 103-140)
   - JS: listen for `companion:stage`, show/hide and update text:
     ```js
-    window.clicky.onStage(({ stage, label }) => {
+    window.neo.onStage(({ stage, label }) => {
       if (stage === 'done' || stage === 'speaking') {
         processingIndicator.classList.remove('active');
       } else {

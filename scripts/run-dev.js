@@ -1,0 +1,189 @@
+/**
+ * Fail-safe dev launcher (Windows-safe):
+ * 1) compile TypeScript via node + typescript/bin/tsc
+ * 2) verify dist markers
+ * 3) start electron-forge
+ */
+const { spawnSync, spawn } = require("child_process");
+const fs = require("fs");
+const path = require("path");
+
+const root = path.join(__dirname, "..");
+process.chdir(root);
+
+function fail(msg) {
+  console.error("\n[run-dev] FATAL:", msg);
+  process.exit(1);
+}
+
+function mustContain(src, fileLabel, needles) {
+  for (const n of needles) {
+    if (!src.includes(n)) {
+      fail(`${fileLabel} missing marker "${n}" — wrong or incomplete build`);
+    }
+  }
+}
+
+function resolveLocal(modulePath) {
+  try {
+    return require.resolve(modulePath, { paths: [root] });
+  } catch {
+    fail(`cannot resolve ${modulePath} — run npm install`);
+  }
+}
+
+console.log("============================================================");
+console.log("[run-dev] Compiling TypeScript (tsc)...");
+console.log("============================================================");
+
+const tscPath = resolveLocal("typescript/bin/tsc");
+const tsc = spawnSync(process.execPath, [tscPath, "-p", root], {
+  cwd: root,
+  stdio: "inherit",
+  env: process.env,
+});
+if (tsc.error) fail(`tsc spawn failed: ${tsc.error.message}`);
+if (tsc.status !== 0) fail("tsc failed — fix TypeScript errors first");
+
+const nativeExe = path.join(root, "native", "Neo.WinCore", "bin", "Debug", "net8.0", "Neo.WinCore.exe");
+if (!fs.existsSync(nativeExe)) {
+  console.log("[run-dev] Native helper missing; building Neo.WinCore (Debug)...");
+  const nativeBuild = spawnSync("dotnet", [
+    "build",
+    path.join(root, "native", "Neo.WinCore", "Neo.WinCore.csproj"),
+    "-c",
+    "Debug",
+    "--nologo",
+  ], { cwd: root, stdio: "inherit", env: process.env });
+  if (nativeBuild.error) fail(`native build failed: ${nativeBuild.error.message}`);
+  if (nativeBuild.status !== 0 || !fs.existsSync(nativeExe)) {
+    fail("native build failed — install the .NET 8 SDK and retry");
+  }
+}
+
+const files = {
+  index: path.join(root, "dist", "main", "index.js"),
+  companion: path.join(root, "dist", "main", "companion.js"),
+  input: path.join(root, "dist", "main", "input-control.js"),
+  win32: path.join(root, "dist", "main", "win32.js"),
+  circle: path.join(root, "dist", "main", "circle-explain.js"),
+  config: path.join(root, "dist", "config", "neo-config.js"),
+  crew: path.join(root, "dist", "agents", "crew.js"),
+};
+
+for (const [k, f] of Object.entries(files)) {
+  if (!fs.existsSync(f)) fail(`missing after tsc: ${path.relative(root, f)} (${k})`);
+}
+
+const src = Object.fromEntries(
+  Object.entries(files).map(([k, f]) => [k, fs.readFileSync(f, "utf8")])
+);
+
+mustContain(src.index, "dist/main/index.js", [
+  "BUILD=${cfg.buildId}",
+  "clampBuddyPos",
+  "startCursorBuddy",
+  "CircleExplainService",
+]);
+mustContain(src.companion, "dist/main/companion.js", [
+  "explainRegion",
+  "explainClickWhy",
+  "flyPointerTo",
+  "planTaskHeuristic",
+  "runReactAgent",
+]);
+mustContain(src.input, "dist/main/input-control.js", [
+  "smoothMoveMouse",
+  "movePathPhysical",
+  "dipToScreenPoint",
+]);
+mustContain(src.win32, "dist/main/win32.js", [
+  "NeoWin32",
+  "SetCursorPos",
+  "MovePath",
+]);
+mustContain(src.circle, "dist/main/circle-explain.js", [
+  "CircleExplainService",
+  "overlay:trail",
+  "keyMonitor",
+]);
+mustContain(src.config, "dist/config/neo-config.js", [
+  "neo-v27-forward-mark",
+  "circleExplain",
+  "NEO_BUDDY_OFFSET_X",
+  "requireSolo",
+  "NEO_REACT",
+]);
+mustContain(src.crew, "dist/agents/crew.js", ["logCrewAgent", "CREW_AGENTS"]);
+const reactJs = path.join(root, "dist", "agents", "react.js");
+if (!fs.existsSync(reactJs)) fail("missing react.js");
+mustContain(fs.readFileSync(reactJs, "utf8"), "dist/agents/react.js", [
+  "runReactAgent",
+  "planStepsToTools",
+  "buildRecovery",
+]);
+const toolsJs = path.join(root, "dist", "agents", "tools.js");
+if (!fs.existsSync(toolsJs)) fail("missing tools.js");
+mustContain(fs.readFileSync(toolsJs, "utf8"), "dist/agents/tools.js", [
+  "executeTool",
+  "open_path",
+  "click_uia",
+]);
+const keyMon = path.join(root, "dist", "main", "key-monitor.js");
+if (!fs.existsSync(keyMon)) fail("missing key-monitor.js");
+mustContain(fs.readFileSync(keyMon, "utf8"), "dist/main/key-monitor.js", [
+  "KeyMonitor",
+  "get_key_state",
+]);
+const visionModels = path.join(root, "dist", "services", "vision-models.js");
+if (!fs.existsSync(visionModels)) fail("missing vision-models.js");
+mustContain(fs.readFileSync(visionModels, "utf8"), "dist/services/vision-models.js", [
+  "NIM_VISION_MODELS",
+  "GROQ_VISION_MODELS",
+  "llama-3.1-nemotron-nano-vl-8b-v1",
+  "llama-4-scout",
+  "visionFallbackChain",
+]);
+const nimJs = path.join(root, "dist", "services", "nvidia-nim.js");
+mustContain(fs.readFileSync(nimJs, "utf8"), "dist/services/nvidia-nim.js", [
+  "resolveBackends",
+  "groq.com",
+]);
+const settingsJs = path.join(root, "dist", "main", "settings.js");
+mustContain(fs.readFileSync(settingsJs, "utf8"), "dist/main/settings.js", [
+  "Config from .env",
+  "ENV_ONLY_KEYS",
+]);
+const plannerJs = path.join(root, "dist", "agents", "planner.js");
+mustContain(fs.readFileSync(plannerJs, "utf8"), "dist/agents/planner.js", [
+  "generic multi-step plan",
+  "splitIntoClauses",
+  "clauseToSteps",
+]);
+// Planner must NOT hardcode brand-only multi-step paths
+if (fs.readFileSync(plannerJs, "utf8").includes("Open msedge → YouTube")) {
+  fail("planner still has hardcoded Edge/YouTube path");
+}
+
+console.log("============================================================");
+mustContain(fs.readFileSync(path.join(root, "dist", "main", "key-monitor.js"), "utf8"), "key-monitor", [
+  "isCircleArmed",
+  "setVoiceBusy",
+  "requireSolo",
+]);
+
+console.log("[run-dev] DIST CHECK OK — neo-v27-forward-mark");
+console.log("[run-dev] Starting Electron. Expect:");
+console.log("[run-dev]   [Neo] BUILD=neo-v27-forward-mark");
+console.log("[run-dev]   Clean triangle (no tail/crop) | Groq Whisper | ReAct");
+console.log("============================================================");
+
+const forgePath = resolveLocal("@electron-forge/cli/dist/electron-forge.js");
+const child = spawn(process.execPath, [forgePath, "start"], {
+  cwd: root,
+  stdio: "inherit",
+  env: process.env,
+});
+
+child.on("error", (err) => fail(`failed to start electron-forge: ${err.message}`));
+child.on("exit", (code) => process.exit(code ?? 0));

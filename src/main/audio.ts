@@ -1,146 +1,333 @@
-import { ipcMain, BrowserWindow } from "electron";
+import { ipcMain, BrowserWindow, app } from "electron";
+import * as path from "path";
+import * as fs from "fs";
+import * as os from "os";
 import { SettingsStore } from "./settings";
+import { getActiveNativeCore } from "./native-core";
+import { beginTrace, traceLog } from "./trace";
 import { CompanionManager } from "./companion";
-import { WhisperLocalProvider } from "../services/transcription/whisper-local";
-import { pcmToWav } from "../services/transcription/wav";
+import { createTranscriptionProvider } from "../services/transcription/interface";
+import { FasterWhisperLocalProvider } from "../services/transcription/faster-whisper-local";
+import { TextInjector } from "./text-injector";
+import { AudioDiagnosticMeta, AudioDiagnostics } from "./audio-diagnostics";
+import { neoConfig } from "../config/neo-config";
+import { waveToPcm16Mono, waveToPcm16Native } from "../services/transcription/wav-processing";
+import { SpeechDetection, vadWorker } from "../services/transcription/vad-worker";
+import { mergeTranscriptionSegments, segmentPcm16 } from "../services/transcription/audio-processing";
+import { updateVerificationState } from "./verification-state";
 
 /**
  * Coordinates push-to-talk audio capture between renderer and main.
  *
- * Flow:
- * 1. Hotkey toggle → renderer starts/stops mic via getUserMedia + MediaRecorder
- * 2. On stop, renderer decodes the webm blob to 16-bit signed PCM mono 16 kHz
- *    (via AudioContext.decodeAudioData) and sends the raw PCM buffer to main.
- * 3. Main dispatches the PCM to the configured transcription provider:
- *      - "whisper-local" → spawn whisper.cpp locally (nothing leaves the device)
- *      - "openai" / "assemblyai" → wrap PCM in a WAV header and POST to the
- *        OpenAI Whisper API
- * 4. Transcript → CompanionManager.processQuery() → response back to chat.
+ * Expects 16-bit signed little-endian mono PCM at 16 kHz from the renderer.
  */
 export class AudioCapture {
   private settings: SettingsStore;
   private companion: CompanionManager | null = null;
+  private textInjector = new TextInjector();
+  private diagnostics: AudioDiagnostics;
+  private micTest: { rawPcm: Buffer; rawSampleRate: number; rawChannels: number; processedPcm: Buffer } | null = null;
 
   constructor(settings: SettingsStore) {
     this.settings = settings;
+    const config = neoConfig().diagnostics;
+    this.diagnostics = new AudioDiagnostics(
+      path.join(app.getPath("userData"), "diagnostics"),
+      config.audioEnabled,
+      config.retentionDays
+    );
+    this.diagnostics.cleanup();
     this.setupIPC();
   }
 
+  diagnosticsStatus() { return this.diagnostics.status(); }
+  clearDiagnostics() { return { removed: this.diagnostics.clearAll() }; }
+  async listDiagnosticDevices() {
+    const native = getActiveNativeCore();
+    if (!native) throw new Error("Native core is unavailable");
+    const response = await native.request("list_audio_devices", {}, 3000);
+    if (!response.success) throw new Error(response.structuredError?.message || "Could not list microphones");
+    return response.result;
+  }
+
+  async startDiagnosticMicTest(deviceId?: string) {
+    const native = getActiveNativeCore();
+    if (!native) throw new Error("Native core is unavailable");
+    this.micTest = null;
+    const response = await native.request("start_audio_capture", { deviceId: deviceId || undefined, maxDurationMs: 15_000 }, 7000);
+    if (!response.success) throw new Error(response.structuredError?.message || "Microphone test could not start");
+    return response.result;
+  }
+
+  async stopDiagnosticMicTest() {
+    const native = getActiveNativeCore();
+    if (!native) throw new Error("Native core is unavailable");
+    const response = await native.request<{ path: string; deviceId: string; nativeSampleRate: number; nativeChannelCount: number; durationMs: number; packets: number; silentPackets: number }>("stop_audio_capture", {}, 7000);
+    if (!response.success || !response.result?.path) throw new Error(response.structuredError?.message || "Microphone test could not stop");
+    const wavPath = path.resolve(response.result.path);
+    if (path.dirname(wavPath) !== path.resolve(os.tmpdir()) || !/^neo-raw-[a-f0-9]+\.wav$/i.test(path.basename(wavPath))) throw new Error("Microphone test returned an invalid path");
+    try {
+      const rawWav = fs.readFileSync(wavPath);
+      const raw = waveToPcm16Native(rawWav);
+      const decoded = waveToPcm16Mono(rawWav);
+      const detection = await this.detectSpeech(decoded.pcm);
+      const started = Date.now();
+      let transcript = "";
+      let sttError = "";
+      if (!(detection.available && !detection.hasSpeech)) {
+        try { transcript = await this.transcribe(decoded.pcm, true); }
+        catch (error) { sttError = error instanceof Error ? error.message : String(error); }
+      }
+      this.micTest = {
+        rawPcm: raw.pcm,
+        rawSampleRate: raw.metadata.sampleRate,
+        rawChannels: raw.metadata.channelCount,
+        processedPcm: decoded.pcm,
+      };
+      return { deviceId: response.result.deviceId, nativeSampleRate: response.result.nativeSampleRate, nativeChannelCount: response.result.nativeChannelCount, outputSampleRate: 16000, durationMs: decoded.metadata.durationMs, peak: computePcmPeak(decoded.pcm), rms: computePcmRms(decoded.pcm), clippedPercent: clippedPcmPercent(decoded.pcm), vad: detection, transcript, sttLatencyMs: Date.now() - started, model: neoConfig().localAudio.sttModel, sttError, rawPlaybackReady: true, processedPlaybackReady: true };
+    } finally { try { fs.unlinkSync(wavPath); } catch { /* already removed */ } }
+  }
+
+  async playDiagnosticMicTest(kind: "raw" | "processed") {
+    const native = getActiveNativeCore();
+    if (!native || !this.micTest) throw new Error("Record a microphone test first");
+    const response = kind === "raw"
+      ? await native.request("play_pcm", {
+          pcmBase64: this.micTest.rawPcm.toString("base64"),
+          sampleRate: this.micTest.rawSampleRate,
+          channels: this.micTest.rawChannels,
+        }, 5000)
+      : await native.request("play_pcm", { pcmBase64: this.micTest.processedPcm.toString("base64"), sampleRate: 16000, channels: 1 }, 5000);
+    if (!response.success) throw new Error(response.structuredError?.message || `Could not play ${kind} microphone test`);
+    return response.result;
+  }
+
+  async stopDiagnosticPlayback() {
+    return (await getActiveNativeCore()?.request("stop_playback", {}, 2000))?.result || { stopped: false };
+  }
   setCompanion(companion: CompanionManager): void {
     this.companion = companion;
   }
 
+  async processNativeCapture(wavPath: string, dictation = false, captureMeta: AudioDiagnosticMeta = {}): Promise<{ transcript?: string; response?: string; error?: string }> {
+    const resolved = path.resolve(wavPath);
+    const tempRoot = path.resolve(os.tmpdir());
+    if (path.dirname(resolved) !== tempRoot || !/^neo-raw-[a-f0-9]+\.wav$/i.test(path.basename(resolved))) {
+      return { error: "Native capture returned an invalid temporary path" };
+    }
+    let diagnostic: ReturnType<AudioDiagnostics["begin"]> = null;
+    try {
+      beginTrace(captureMeta.traceId);
+      traceLog("audio", dictation ? "native dictation processing" : "native voice processing");
+      const rawWav = fs.readFileSync(resolved);
+      const decoded = waveToPcm16Mono(rawWav);
+      const pcm = decoded.pcm;
+      updateVerificationState({ traceId: captureMeta.traceId || null, selectedMicrophone: captureMeta.sourceDeviceName || captureMeta.sourceDeviceId || "default", rawDurationMs: decoded.metadata.durationMs, processedDurationMs: pcm.length / 32, sttModel: neoConfig().localAudio.sttModel });
+      if (this.diagnostics.status().enabled && captureMeta.sourceDeviceId && !captureMeta.sourceDeviceName) {
+        try {
+          const devices = await getActiveNativeCore()?.request<{ devices: Array<{ id: string; name: string }> }>("list_audio_devices", {}, 2000);
+          captureMeta.sourceDeviceName = devices?.result?.devices.find(device => device.id === captureMeta.sourceDeviceId)?.name;
+        } catch { /* diagnostic enrichment is non-fatal */ }
+      }
+      diagnostic = this.diagnostics.begin(pcm, {
+        ...captureMeta,
+        durationMs: decoded.metadata.durationMs,
+        sourceSampleRate: decoded.metadata.sampleRate,
+        sourceChannelCount: decoded.metadata.channelCount,
+        nativeFormatTag: decoded.metadata.effectiveFormatTag,
+        nativeBitsPerSample: decoded.metadata.bitsPerSample,
+        preRollMs: neoConfig().localAudio.sttPreRollMs,
+        postRollMs: neoConfig().localAudio.sttPostRollMs,
+      }, rawWav);
+      if (pcm.length < 1600) return { error: "Recording too short. Speak for at least half a second." };
+      const rms = computePcmRms(pcm);
+      if (rms < 0.008) console.warn("[Neo] Very low native mic RMS; continuing to transcription");
+      const detection = await this.detectSpeech(pcm);
+      updateVerificationState({ vadState: detection.available ? (detection.hasSpeech ? "speech" : "silence") : "unavailable" });
+      diagnostic?.updateVad(detection);
+      if (detection.available && detection.hasSpeech !== true) return { error: "No speech detected" };
+      this.broadcastStage("transcribing", dictation ? "Dictating…" : "Transcribing your voice…");
+      const sttStartedAt = Date.now();
+      const transcript = await this.transcribe(pcm, dictation);
+      updateVerificationState({ transcript, sttLatencyMs: Date.now() - sttStartedAt });
+      if (!transcript.trim()) return { error: "No speech detected" };
+      diagnostic?.finish({ transcript, provider: String(this.settings.get("transcriptionProvider")) });
+      if (dictation) {
+        await this.textInjector.inject(transcript);
+        this.broadcastStage("done", "");
+        return { transcript };
+      }
+      this.notifyChat("voice:transcript", transcript);
+      if (!this.companion) return { transcript, error: "Companion not ready" };
+      this.broadcastStage("querying", "Thinking about your screen…");
+      const response = await this.companion.processQuery(transcript);
+      return { transcript, response };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      diagnostic?.finish({ error: message, provider: String(this.settings.get("transcriptionProvider")) });
+      this.broadcastStage("error", message.slice(0, 80));
+      return { error: message };
+    } finally {
+      try { fs.unlinkSync(resolved); } catch { /* already removed or unavailable */ }
+    }
+  }
+  private async detectSpeech(pcm: Buffer): Promise<SpeechDetection> {
+    if (!neoConfig().localAudio.vadEnabled) return { available: false, reason: "disabled" };
+    try {
+      traceLog("vad", "analyzing speech");
+      const detection = await vadWorker().detect(pcm);
+      if (!detection.available) console.warn(`[Neo] Silero VAD unavailable (${detection.reason || "unknown"}); continuing to STT`);
+      else console.log(`[Neo] Silero VAD speech=${detection.hasSpeech} speechMs=${detection.speechMs} segments=${detection.segments}`);
+      return detection;
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      console.warn(`[Neo] Silero VAD failed; continuing to STT: ${reason}`);
+      return { available: false, reason };
+    }
+  }
   private setupIPC(): void {
-    // Renderer sends complete PCM recording as ArrayBuffer
     ipcMain.handle(
       "audio:recording-complete",
+      async (
+        _event,
+        audioData: ArrayBuffer,
+        meta?: { rms?: number; durationMs?: number; sourceSampleRate?: number; sourceChannelCount?: number; sourceDeviceId?: string; sourceDeviceName?: string }
+      ) => {
+        let diagnostic: ReturnType<AudioDiagnostics["begin"]> = null;
+        try {
+          const traceId = beginTrace();
+          traceLog("audio", "renderer compatibility voice processing");
+          const pcm = Buffer.from(audioData);
+          diagnostic = this.diagnostics.begin(pcm, { ...meta, traceId, preRollMs: neoConfig().localAudio.sttPreRollMs, postRollMs: neoConfig().localAudio.sttPostRollMs });
+          const durationMs =
+            meta?.durationMs ??
+            Math.round((pcm.length / 2 / 16000) * 1000);
+          const rms = meta?.rms ?? computePcmRms(pcm);
+
+          console.log(
+            `[Neo] Voice PCM received: ${pcm.length} bytes, ~${durationMs}ms, rms=${rms.toFixed(4)}`
+          );
+
+          if (pcm.length < 1600) {
+            // < ~50ms of audio
+            this.broadcastStage("error", "Recording too short — hold longer");
+            return { error: "Recording too short. Speak for at least half a second." };
+          }
+
+          // RMS is diagnostic-only. Quiet speech must reach STT; a verified VAD
+          // may classify speech later, but amplitude alone must never reject it.
+          if (rms < 0.008) {
+            console.warn("[Neo] Very low mic RMS; continuing to transcription");
+          }
+
+          const detection = await this.detectSpeech(pcm);
+      updateVerificationState({ vadState: detection.available ? (detection.hasSpeech ? "speech" : "silence") : "unavailable" });
+          diagnostic?.updateVad(detection);
+          if (detection.available && detection.hasSpeech !== true) {
+            this.broadcastStage("error", "No speech detected");
+            return { error: "No speech detected" };
+          }
+
+          this.broadcastStage("transcribing", "Transcribing your voice…");
+          const transcript = await this.transcribe(pcm);
+
+          if (!transcript || !transcript.trim()) {
+            this.broadcastStage("error", "No speech detected");
+            return {
+              error:
+                "No speech detected in the recording. Try again closer to the mic, or switch transcription provider in Settings.",
+            };
+          }
+
+          console.log(
+            `[Neo] Transcript (${transcript.length} chars):`,
+            transcript
+          );
+          this.notifyChat("voice:transcript", transcript);
+          this.broadcastStage("querying", "Thinking about your screen…");
+
+          if (!this.companion) {
+            return { transcript, error: "Companion not ready" };
+          }
+
+          const response = await this.companion.processQuery(transcript);
+          diagnostic?.finish({ transcript, provider: String(this.settings.get("transcriptionProvider")) });
+          console.log(
+            `[Neo] Voice answer (${response.length} chars):`,
+            response.slice(0, 160)
+          );
+          return { transcript, response };
+        } catch (err: unknown) {
+          const msg = err instanceof Error ? err.message : String(err);
+          diagnostic?.finish({ error: msg, provider: String(this.settings.get("transcriptionProvider")) });
+          console.error("[Neo] Voice pipeline error:", msg);
+          this.broadcastStage("error", msg.slice(0, 80));
+          return { error: msg };
+        }
+      }
+    );
+
+    ipcMain.handle(
+      "audio:dictation-complete",
       async (_event, audioData: ArrayBuffer) => {
         try {
-          const transcript = await this.transcribe(Buffer.from(audioData));
+          this.broadcastStage("transcribing", "Dictating…");
+          beginTrace();
+          traceLog("audio", "renderer compatibility dictation processing");
+          const pcm = Buffer.from(audioData);
+          const detection = await this.detectSpeech(pcm);
+      updateVerificationState({ vadState: detection.available ? (detection.hasSpeech ? "speech" : "silence") : "unavailable" });
+          if (detection.available && detection.hasSpeech !== true) return { error: "No speech detected" };
+          const transcript = await this.transcribe(pcm, true);
           if (!transcript || !transcript.trim()) {
             return { error: "No speech detected" };
           }
 
-          console.log("Transcript received, length:", transcript.length);
-
-          // Send transcript to chat UI immediately
-          this.notifyChat("voice:transcript", transcript);
-
-          // Process query through companion
-          if (this.companion) {
-            const response = await this.companion.processQuery(transcript);
-            return { transcript, response };
-          }
-
-          return { transcript, error: "Companion not ready" };
+          await this.textInjector.inject(transcript);
+          this.broadcastStage("done", "");
+          return { transcript };
         } catch (err: unknown) {
           const msg = err instanceof Error ? err.message : String(err);
-          console.error("Voice pipeline error:", msg);
+          console.error("[Neo] Dictation pipeline error:", msg);
           return { error: msg };
+        }
+      }
+    );
+
+    // Live mic level / frequency bands from renderer → buddy cursor + overlay
+    ipcMain.on(
+      "audio:level",
+      (
+        _event,
+        level: number | { rms: number; bands?: number[] }
+      ) => {
+        const rms = typeof level === "number" ? level : Number(level.rms || 0);
+        updateVerificationState({ waveformLevel: Math.max(0, Math.min(1, rms)) });
+        for (const win of BrowserWindow.getAllWindows()) {
+          if (!win.isDestroyed()) {
+            win.webContents.send("audio:level", level);
+          }
         }
       }
     );
   }
 
-  private async transcribe(pcmBuffer: Buffer): Promise<string> {
-    // 16kHz × 16-bit mono = 32 000 bytes/s. Cap at 60 s to bound memory usage.
-    const MAX_PCM_BYTES = 60 * 32_000;
-    if (pcmBuffer.length > MAX_PCM_BYTES) {
-      pcmBuffer = pcmBuffer.subarray(0, MAX_PCM_BYTES);
-    }
-
-    const provider = this.settings.get("transcriptionProvider");
-    const openaiKey = this.settings.get("openaiApiKey");
-
-    // Local Whisper via whisper.cpp — no audio leaves the device.
-    if (provider === "whisper-local") {
-      const local = new WhisperLocalProvider();
-      await local.start();
-      local.sendAudio(pcmBuffer);
-      return local.stop();
-    }
-
-    // Default to OpenAI Whisper API for batch transcription.
-    if ((provider === "openai" || provider === "assemblyai") && openaiKey) {
-      return this.transcribeWhisper(pcmBuffer, openaiKey);
-    }
-
-    // Fallback: if they have an OpenAI key, use Whisper regardless of setting.
-    if (openaiKey) {
-      return this.transcribeWhisper(pcmBuffer, openaiKey);
-    }
-
-    throw new Error(
-      "No transcription provider configured. Set transcriptionProvider to 'whisper-local' or add an OpenAI API key."
-    );
-  }
-
-  /**
-   * Send raw PCM to the OpenAI Whisper API, wrapped in a WAV container.
-   */
-  private async transcribeWhisper(
+  private async transcribe(
     pcmBuffer: Buffer,
-    apiKey: string
+    forceLocal = false
   ): Promise<string> {
-    const wavBuffer = pcmToWav(pcmBuffer);
-    const boundary = "----ClickyAudio" + Date.now();
-
-    const parts: Buffer[] = [];
-    parts.push(
-      Buffer.from(
-        `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="recording.wav"\r\nContent-Type: audio/wav\r\n\r\n`
-      )
-    );
-    parts.push(wavBuffer);
-    parts.push(Buffer.from("\r\n"));
-    parts.push(
-      Buffer.from(
-        `--${boundary}\r\nContent-Disposition: form-data; name="model"\r\n\r\nwhisper-1\r\n`
-      )
-    );
-    parts.push(Buffer.from(`--${boundary}--\r\n`));
-
-    const body = Buffer.concat(parts);
-
-    const response = await fetch(
-      "https://api.openai.com/v1/audio/transcriptions",
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": `multipart/form-data; boundary=${boundary}`,
-        },
-        body,
-      }
-    );
-
-    if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Whisper API error (${response.status}): ${error}`);
+    const providerName = forceLocal ? "faster-whisper-local" : String(this.settings.get("transcriptionProvider"));
+    const segments = segmentPcm16(pcmBuffer);
+    traceLog("stt", `provider=${providerName} segments=${segments.length}`);
+    console.log(`[Neo] Transcribing with provider: ${providerName}; segments=${segments.length}`);
+    const transcripts: string[] = [];
+    for (const segment of segments) {
+      const provider = forceLocal ? new FasterWhisperLocalProvider() : createTranscriptionProvider(this.settings);
+      await provider.start();
+      provider.sendAudio(segment);
+      transcripts.push(await provider.stop());
     }
-
-    const data = (await response.json()) as { text: string };
-    return data.text;
+    return mergeTranscriptionSegments(transcripts);
   }
 
   private notifyChat(channel: string, data: unknown): void {
@@ -150,5 +337,38 @@ export class AudioCapture {
       }
     });
   }
+
+  private broadcastStage(stage: string, label: string): void {
+    updateVerificationState({ stage, error: stage === "error" ? label : null });
+    BrowserWindow.getAllWindows().forEach((win) => {
+      if (!win.isDestroyed()) {
+        win.webContents.send("companion:stage", { stage, label });
+      }
+    });
+  }
 }
 
+/** RMS of Int16 LE mono PCM, normalized 0..1 */
+export function computePcmRms(pcm: Buffer): number {
+  if (pcm.length < 2) return 0;
+  const samples = Math.floor(pcm.length / 2);
+  let sum = 0;
+  for (let i = 0; i < samples; i++) {
+    const s = pcm.readInt16LE(i * 2) / 32768;
+    sum += s * s;
+  }
+  return Math.sqrt(sum / samples);
+}
+function computePcmPeak(pcm: Buffer): number {
+  let peak = 0;
+  for (let offset = 0; offset + 1 < pcm.length; offset += 2) peak = Math.max(peak, Math.abs(pcm.readInt16LE(offset)) / 32768);
+  return peak;
+}
+
+function clippedPcmPercent(pcm: Buffer): number {
+  const samples = Math.floor(pcm.length / 2);
+  if (!samples) return 0;
+  let clipped = 0;
+  for (let offset = 0; offset + 1 < pcm.length; offset += 2) if (Math.abs(pcm.readInt16LE(offset)) >= 32760) clipped++;
+  return clipped * 100 / samples;
+}

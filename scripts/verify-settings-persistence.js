@@ -1,0 +1,32 @@
+const { app } = require("electron");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+(async () => {
+  await app.whenReady();
+  const root = path.resolve(os.tmpdir());
+  const testDir = path.join(root, `neo-settings-${process.pid}`);
+  assert.equal(path.dirname(testDir), root);
+  fs.mkdirSync(testDir, { recursive: true });
+  app.setPath("userData", testDir);
+  fs.writeFileSync(path.join(testDir, ".env"), "TTS_PROVIDER=cartesia\nCARTESIA_API_KEY=fixture-key\nTRANSCRIPTION_PROVIDER=groq\n");
+  const { SettingsStore } = require("../dist/main/settings");
+  const first = new SettingsStore();
+  assert.equal(first.envFilePath(), path.join(testDir, ".env"));
+  assert.equal(first.get("ttsProvider"), "cartesia");
+  assert.equal(first.get("transcriptionProvider"), "groq");
+  first.set("memoryEnabled", false);
+  first.set("privateSession", true);
+  first.set("cursorBuddyEnabled", false);
+  const second = new SettingsStore();
+  assert.equal(second.get("memoryEnabled"), false);
+  assert.equal(second.get("privateSession"), true);
+  assert.equal(second.get("cursorBuddyEnabled"), false);
+  const saved = JSON.parse(fs.readFileSync(path.join(testDir, "settings.json"), "utf8"));
+  assert.equal(Object.prototype.hasOwnProperty.call(saved, "nvidiaNimApiKey"), false);
+  fs.rmSync(testDir, { recursive: true, force: true });
+  console.log("PASS settings persistence: installed per-user voice config loads; UX flags reload; secrets stay out of settings.json");
+  app.quit();
+})().catch(error => { console.error(error); app.exit(1); });

@@ -17,7 +17,7 @@ export function createTray(callbacks: TrayCallbacks): Tray {
 
   const contextMenu = Menu.buildFromTemplate([
     {
-      label: "Clicky",
+      label: "Neo",
       enabled: false,
     },
     { type: "separator" },
@@ -26,7 +26,7 @@ export function createTray(callbacks: TrayCallbacks): Tray {
       click: callbacks.onChat,
     },
     {
-      label: "Settings",
+      label: "Settings & Local Engines",
       click: callbacks.onSettings,
     },
     { type: "separator" },
@@ -36,10 +36,8 @@ export function createTray(callbacks: TrayCallbacks): Tray {
     },
   ]);
 
-  tray.setToolTip("Clicky — AI Screen Companion");
+  tray.setToolTip("Neo - AI Screen Companion");
   tray.setContextMenu(contextMenu);
-
-  // Left-click opens chat directly
   tray.on("click", () => {
     callbacks.onChat();
   });

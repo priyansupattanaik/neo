@@ -1,106 +1,57 @@
 # Troubleshooting
 
-## App Won't Start
+## Neo does not start
 
-**Symptom:** Nothing happens when you launch Clicky, or it crashes immediately.
+- Use Windows 11 x64 with the .NET 8 desktop/runtime support required by the bundled helper.
+- From source, run `npm run typecheck` and then `npm run dev` to see the controlled startup error.
+- Check Task Manager for another `Neo.exe` instance.
+- Invalid numeric or boolean environment values stop startup intentionally; compare `.env` with `.env.example`.
 
-- Make sure you're on Windows 10 (1903+) or Windows 11
-- Try running from source to see error output: `npm run dev`
-- Check if another instance is already running (look in Task Manager for `electron.exe`)
+## Tray icon is hidden
 
-## Tray Icon Not Visible
+Open the taskbar overflow (`^`) and enable Neo under Windows taskbar tray-icon settings. The expected icon is the two-layer blue forward cursor, not a gem or classic mouse arrow.
 
-**Symptom:** App is running but you can't see the icon.
+## Local engine says unavailable
 
-- Click the `^` arrow in the taskbar (bottom-right) to expand the system tray
-- Go to **Settings > Personalization > Taskbar > Other system tray icons** and enable Clicky
-- If the icon looks blank, the app is running but the icon may not render on some display scaling settings
+Open **Settings & Local Engines** and read the explicit reason. Neo does not download missing models automatically.
 
-## "Error: Claude API error (401)"
+- STT/VAD runtimes are discovered under `%LOCALAPPDATA%\Neo\runtime`.
+- Planner/vision paths are read from `%LOCALAPPDATA%\Neo\local-models.json` or the matching `NEO_*` environment override.
+- A vision GGUF requires its matching `NEO_VLM_MMPROJ`; a model without a projector is not marked ready.
+- Stock llama.cpp b9978 rejects the official Qwen3-VL GGUF architecture on this machine; use a verified compatible model/projector pair.
 
-**Symptom:** You send a message and get a 401 error.
+## “Answer question 13” does not answer
 
-- Your Anthropic API key is invalid or expired
-- Click the gear icon in the chat title bar to open the key setup
-- Re-enter your key and save
-- Make sure there are no extra spaces or line breaks in the key
-- Verify the key works: visit [console.anthropic.com](https://console.anthropic.com/) and check it's active
+Neo should classify this as screen reasoning, not try to click those words. Confirm the foreground window is visible, then try circling the full question. UIA/OCR text must contain the question and options before the local text reasoner runs. Direct visual quiz solving deliberately abstains.
 
-## "Error: Claude API error (429)"
+## Pointer does not move or click
 
-**Symptom:** Rate limit exceeded.
+- Keep `NEO_UIA_ONLY_ACTIONS=true` while debugging.
+- In Settings, inspect the target signature, score, foreground HWND, planned postcondition, and verification result.
+- Use dry-run to confirm target resolution without input.
+- Use step-through and click **Continue** only after the correct target appears.
+- Full-screen secure desktops and elevated applications may reject input from a non-elevated Neo process.
 
-- You've hit Anthropic's rate limit for your plan
-- Wait a minute and try again
-- Check your usage at [console.anthropic.com](https://console.anthropic.com/)
-- Consider upgrading your Anthropic plan for higher limits
+## Microphone or transcription fails
 
-## "Error: Claude API error (400)"
+1. In Windows Privacy > Microphone, allow desktop applications.
+2. In Neo Settings, choose the intended microphone and record a test.
+3. Check native format, duration, RMS/peak/clipping, VAD, transcript, and latency.
+4. Compare **Play raw** and **Play processed**.
 
-**Symptom:** Bad request error.
+Very low RMS is reported but does not reject speech. If VAD says silence, move closer or choose the correct device. If VAD is unavailable, Neo continues to STT and reports the reason.
 
-- The screenshot may be too large — this shouldn't happen normally as Clicky caps images at 1280px
-- Try a simpler question without triggering a screenshot (if supported)
-- If persistent, report the issue with the full error text
+## Spoken responses are silent
 
-## Screenshots Not Working
+Neo prefers Kokoro only when its explicit local runtime is ready; otherwise it uses cancellable Windows SAPI. Verify Windows has an installed speech voice and the correct output device is selected. Optional cloud TTS runs only when explicitly selected and is disabled by local-only privacy mode.
 
-**Symptom:** Claude responds but doesn't seem to see your screen.
+## Optional cloud fallback errors
 
-- On Windows 11, screen capture may require the app to not be running in a restricted sandbox
-- Make sure Clicky has screen capture permissions (usually auto-granted on Windows)
-- Some DRM-protected content (Netflix, Disney+, etc.) will appear black in screenshots — this is by design
+Credentials are read from `.env`, never edited in renderer UI. A 401 usually means an invalid/expired key; 429 is provider throttling; 400 commonly indicates an unsupported model/request. Neo’s local deterministic actions and memory should continue without these providers.
 
-## Voice Input Not Working
+## Memory or package concerns
 
-**Symptom:** Push-to-talk doesn't capture audio.
-
-- Check that you have an AssemblyAI key configured (Settings > AssemblyAI API Key)
-- Make sure your microphone is working (test in Windows Settings > Sound)
-- The global hotkey (`Ctrl+Alt+Space`) may conflict with another app — change it in Settings
-- Try running Clicky as administrator if the global hotkey isn't registering
-
-## TTS Not Speaking
-
-**Symptom:** Responses appear as text but no audio plays.
-
-- Check that **Spoken responses** is enabled in Settings
-- If using ElevenLabs, verify your API key is valid and you have credits remaining
-- If using Windows SAPI, make sure you have a speech voice installed:
-  - Go to **Windows Settings > Time & Language > Speech**
-  - Ensure at least one voice is downloaded
-- Check your system audio output (volume, correct device selected)
-
-## Overlay Cursor Not Appearing
-
-**Symptom:** Claude mentions pointing at something but no blue cursor appears.
-
-- The overlay window needs to be running — it starts automatically with the app
-- If you have multiple monitors, the cursor might be pointing at a different screen
-- Some full-screen apps may render on top of the overlay
-- Try restarting Clicky
-
-## High Memory Usage
-
-**Symptom:** Clicky is using a lot of RAM.
-
-- Electron apps typically use 100-200MB — this is normal
-- If memory climbs over time, restart the app (Quit from tray, relaunch)
-- Long conversation histories are kept in memory — they're cleared on restart
-
-## Proxy Connection Issues
-
-**Symptom:** "Failed to fetch" or network errors when using a proxy.
-
-- Verify the proxy URL is correct and accessible (try opening it in a browser)
-- Check that the proxy has the required API keys configured as secrets
-- Make sure your network/firewall allows outbound HTTPS to the proxy URL
-- Try disabling the proxy and using direct API keys to isolate the issue
-
-## Still Stuck?
-
-- [Open an issue](https://github.com/tekram/clicky-windows/issues) on GitHub with:
-  - Your Windows version
-  - Steps to reproduce
-  - Error messages (if any)
-  - Whether you're using BYOK or proxy mode
+- Conversation memory is `%APPDATA%\Neo\neo.db`; private/disabled sessions are not persisted.
+- Use the in-app clear/delete controls rather than editing SQLite while Neo runs.
+- The unsigned development installer may trigger Windows reputation warnings.
+- Run `node scripts/verify-package-contents.js` after packaging to detect leaked venvs, secrets, source, tests, or legacy identity.

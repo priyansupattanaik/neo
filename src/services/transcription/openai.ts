@@ -32,7 +32,7 @@ export class OpenAITranscriptionProvider implements TranscriptionProvider {
     const wavBuffer = this.pcmToWav(audioBuffer, 16000, 1, 16);
 
     // Create form data manually for Node.js fetch
-    const boundary = "----ClickyBoundary" + Date.now();
+    const boundary = "----NeoBoundary" + Date.now();
     const header = [
       `--${boundary}`,
       'Content-Disposition: form-data; name="file"; filename="audio.wav"',

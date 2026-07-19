@@ -2,12 +2,12 @@
 
 ## Architecture
 
-Clicky Windows uses a **BYOK (Bring Your Own Keys)** model. All API keys are stored locally on your machine and sent directly to providers — there is no intermediary proxy server by default.
+Neo Windows uses a **BYOK (Bring Your Own Keys)** model. All API keys are stored locally on your machine and sent directly to providers — there is no intermediary proxy server by default.
 
 ```
 Your Machine                          Cloud APIs
 ┌─────────────────┐                  ┌──────────────┐
-│ Clicky App      │ ──── HTTPS ───→  │ Anthropic    │
+│ Neo App      │ ──── HTTPS ───→  │ Anthropic    │
 │                 │ ──── HTTPS ───→  │ OpenAI       │
 │ settings.json   │ ──── HTTPS ───→  │ OpenRouter   │
 │ (local keys)    │ ──── HTTPS ───→  │ AssemblyAI   │
@@ -17,7 +17,7 @@ Your Machine                          Cloud APIs
 
 ## Key Storage
 
-- API keys are stored in `%APPDATA%/clicky-windows/settings.json`
+- API keys are stored in `%APPDATA%/neo-windows/settings.json`
 - The file is readable only by the current user (standard Windows APPDATA permissions)
 - Keys are **not** encrypted at rest (improvement planned for HIPAA mode)
 - Keys are **never** sent to any server other than the intended API provider
@@ -33,7 +33,7 @@ Your Machine                          Cloud APIs
 | AI responses | Displayed in chat | No — in-memory, cleared on app close |
 | TTS audio | Temp MP3 file → playback → deleted | Temp only, auto-cleaned |
 | Conversation history | Last 10 exchanges in memory | No — cleared on app close |
-| Settings/keys | `%APPDATA%/clicky-windows/settings.json` | Yes |
+| Settings/keys | `%APPDATA%/neo-windows/settings.json` | Yes |
 
 ## What We Don't Do
 
@@ -75,11 +75,11 @@ Transcripts, screenshots, API keys, and response content are **never logged**.
 
 ## Reporting Security Issues
 
-If you find a security issue, please open an issue at [github.com/tekram/clicky-windows/issues](https://github.com/tekram/clicky-windows/issues) or email the maintainer directly.
+If you find a security issue, contact the maintainer directly. A public issue tracker is not configured for this checkout.
 
-## Comparison with Original macOS Clicky
+## Comparison with Original macOS Neo
 
-The original [farzaa/clicky](https://github.com/farzaa/clicky) uses a different model:
+The historical screen-companion project credited in `NOTICE` uses a different model:
 - Cloudflare Worker proxy holds all API keys (users don't need their own)
 - Worker is public/unauthenticated
 - PostHog analytics enabled

@@ -7,6 +7,7 @@ import * as os from "os";
 const MAX_CHARS = 4000; // OpenAI limit is 4096, leave margin
 
 /**
+ * UNUSED by createTTSProvider (Cartesia-only). Kept for optional re-enable.
  * OpenAI TTS — uses the /v1/audio/speech endpoint.
  * Voices: alloy, ash, ballad, coral, echo, fable, onyx, nova, sage, shimmer
  * Auto-chunks long text and dynamically calculates playback duration.
@@ -60,7 +61,7 @@ export class OpenAITTS implements TTSProvider {
     }
 
     const audioBuffer = Buffer.from(await response.arrayBuffer());
-    const tmpFile = path.join(os.tmpdir(), `clicky-tts-${Date.now()}.mp3`);
+    const tmpFile = path.join(os.tmpdir(), `neo-tts-${Date.now()}.mp3`);
     fs.writeFileSync(tmpFile, audioBuffer);
 
     // Estimate duration: MP3 at ~128kbps = ~16KB/sec

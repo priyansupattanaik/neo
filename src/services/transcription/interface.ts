@@ -17,26 +17,53 @@ export interface TranscriptionProvider {
   onFinalTranscript(callback: (text: string) => void): void;
 }
 
+/**
+ * Prefer free/fast providers:
+ *  1. groq — Whisper large-v3-turbo (uses GROQ_API_KEY, generous free tier)
+ *  2. whisper-local — fully offline whisper.cpp
+ *  3. assemblyai / openai — paid cloud
+ */
 export function createTranscriptionProvider(
   settings: SettingsStore
 ): TranscriptionProvider {
-  const provider = settings.get("transcriptionProvider");
+  if (settings.isHipaaMode()) {
+    const { FasterWhisperLocalProvider } = require("./faster-whisper-local");
+    return new FasterWhisperLocalProvider();
+  }
+
+  const provider = settings.get("transcriptionProvider") as string;
+
+  const groqKey = settings.get("groqApiKey") || process.env.GROQ_API_KEY || "";
 
   switch (provider) {
-    case "assemblyai":
-      // Dynamic import to avoid loading unused providers
+    case "faster-whisper-local": {
+      const { FasterWhisperLocalProvider } = require("./faster-whisper-local");
+      return new FasterWhisperLocalProvider();
+    }
+
+    case "groq": {
+      const { GroqWhisperProvider } = require("./groq");
+      return new GroqWhisperProvider(groqKey);
+    }
+
+    case "assemblyai": {
       const { AssemblyAIProvider } = require("./assemblyai");
       return new AssemblyAIProvider(settings.get("assemblyaiApiKey"));
+    }
 
-    case "openai":
+    case "openai": {
       const { OpenAITranscriptionProvider } = require("./openai");
       return new OpenAITranscriptionProvider(settings.get("openaiApiKey"));
+    }
 
-    case "whisper-local":
+    case "whisper-local": {
       const { WhisperLocalProvider } = require("./whisper-local");
       return new WhisperLocalProvider();
+    }
 
-    default:
-      throw new Error(`Unknown transcription provider: ${provider}`);
+    default: {
+      const { FasterWhisperLocalProvider } = require("./faster-whisper-local");
+      return new FasterWhisperLocalProvider();
+    }
   }
 }

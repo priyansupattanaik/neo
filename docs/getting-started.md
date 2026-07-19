@@ -1,71 +1,55 @@
-# Getting Started
+# Getting started
 
-Clicky is an AI-powered screen companion for Windows. It captures your screen, listens to your voice, and uses Claude to answer questions about what you're looking at — pointing directly at UI elements in its responses.
+Neo is a Windows-native, local-first agentic cursor. No API key is required for UI Automation, pointer actions, memory, microphone capture, local STT/VAD/planning, or Windows SAPI speech.
 
-## Installation
+## Run from source
 
-### From Release (Recommended)
-
-1. Download the latest `.exe` from [Releases](https://github.com/tekram/clicky-windows/releases)
-2. Run the installer
-3. Clicky appears in your system tray (bottom-right, click `^` if hidden)
-
-### From Source
-
-```bash
-git clone https://github.com/tekram/clicky-windows.git
-cd clicky-windows
+```powershell
+cd <path-to-neo-checkout>
 npm install
+npm run typecheck
 npm run dev
 ```
 
-## First Launch
+Or build the current unsigned installer and ZIP with `npm run make` and use the artifacts under `out\make`.
 
-When you first open Clicky, you'll see a chat window with an API key setup panel.
+## First launch
 
-1. **Paste your Anthropic API key** — this is the only required key
-2. Click **Save**
-3. The setup panel hides and the chat input activates
-4. Type a question like *"what app is open on my screen?"* and press Enter
+1. Open **Settings & Local Engines** from the Neo tray icon.
+2. Confirm **Windows core** is ready.
+3. Review local STT, VAD, planner, vision, and TTS readiness.
+4. Choose a microphone, select **Record test**, speak, then stop and analyze.
+5. Compare **Play raw** with **Play processed** and inspect VAD/transcript/latency.
+6. Keep dry-run enabled while validating a new machine, or enable step-through to approve each action.
 
-Clicky will capture a screenshot of your display, send it to Claude along with your question, and stream back a response.
+Local runtimes and models are explicit per-user installations under `%LOCALAPPDATA%\Neo`; Neo does not download them at startup. Optional cloud credentials may be placed in `.env` as fallback paths.
 
-## Getting Your API Keys
+## Everyday controls
 
-| Service | What it does | Required? | Free tier | Link |
-|---------|-------------|-----------|-----------|------|
-| **Anthropic** | AI responses (Claude) | Yes | $5 credit on signup | [console.anthropic.com](https://console.anthropic.com/) |
-| **AssemblyAI** | Voice transcription | No | 100 hours free | [assemblyai.com](https://www.assemblyai.com/) |
-| **ElevenLabs** | Natural text-to-speech | No | 10,000 chars/month | [elevenlabs.io](https://elevenlabs.io/) |
+| Control | Action |
+| --- | --- |
+| `Ctrl+Shift+Space` | Push-to-talk |
+| `Ctrl+Alt+D` | Dictate into the focused field |
+| Hold Alt, circle, release | Explain or answer the circled region |
+| Tray click | Open Chat |
 
-Without AssemblyAI, you can still type questions. Without ElevenLabs, Clicky falls back to Windows' built-in speech (SAPI) — functional but robotic.
+Try:
 
-## System Tray
+- “What is on my screen?”
+- “Answer question number 13.”
+- “Click South.”
+- “Open Notepad and type hello.”
 
-Clicky runs as a tray app. Right-click the gem icon for:
+Question-solving requests are not treated as UI labels to click. Neo first reads UIA/OCR text, uses the local text reasoner, explains the answer, and only acts when you explicitly ask for an action.
 
-- **Chat** — open/focus the chat window
-- **Settings** — full settings panel (providers, model, HIPAA mode)
-- **Quit** — exit Clicky
+## Safe validation
 
-## Keyboard Shortcuts
+```dotenv
+NEO_UIA_ONLY_ACTIONS=true
+NEO_AGENT_DRY_RUN=true
+NEO_AGENT_STEP_THROUGH=false
+```
 
-| Shortcut | Action |
-|----------|--------|
-| `Enter` | Send message |
-| `Ctrl+Alt+Space` | Push-to-talk (when voice is configured) |
+Dry-run resolves and displays the real target but sends no Windows input. Step-through pauses before input and waits for **Continue**. **Cancel active task** wakes a pending approval and stops the run.
 
-## What Happens When You Send a Message
-
-1. Clicky captures a screenshot of all your monitors
-2. Your question + screenshot are sent to the Claude API
-3. Claude analyzes the screen and responds
-4. If Claude references a specific UI element, a blue cursor animates to point at it on your screen
-5. If TTS is enabled, the response is spoken aloud
-
-## Next Steps
-
-- [Configure voice and TTS providers](./voice-and-tts.md)
-- [Enable HIPAA mode for healthcare use](./hipaa-mode.md)
-- [Use a proxy server for team deployments](./proxy-setup.md)
-- [Troubleshooting common issues](./troubleshooting.md)
+See [voice and TTS](./voice-and-tts.md), [troubleshooting](./troubleshooting.md), and the [test matrix](./neo-rebuild/TEST-MATRIX.md).

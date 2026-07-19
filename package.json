@@ -1,31 +1,30 @@
 {
-  "name": "clicky-windows",
+  "name": "neo-windows",
   "version": "0.1.0",
-  "description": "AI-powered screen companion for Windows — see your screen, hear your voice, point at answers. Windows port of farzaa/clicky.",
+  "description": "Neo — AI screen companion for Windows: sees your screen, voice, points, multi-step tasks, Ctrl+circle explain.",
   "main": "dist/main/index.js",
   "scripts": {
-    "dev": "electron-forge start",
-    "build": "tsc && electron-forge make",
-    "package": "electron-forge package",
-    "make": "electron-forge make",
+    "dev": "node scripts/run-dev.js",
+    "build:native": "dotnet build native/Neo.WinCore/Neo.WinCore.csproj -c Release",
+    "dev:raw": "electron-forge start",
+    "build": "npm run build:native && tsc && electron-forge make",
+    "package": "npm run build:native && tsc && electron-forge package",
+    "make": "npm run build:native && tsc && electron-forge make",
+    "compile": "tsc",
     "lint": "eslint src/ --ext .ts,.tsx",
     "lint:fix": "eslint src/ --ext .ts,.tsx --fix",
-    "typecheck": "tsc --noEmit"
-  },
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/tekram/clicky-windows.git"
+    "typecheck": "tsc --noEmit",
+    "verify:interactions": "tsc && node scripts/verify-interactions.js"
   },
   "keywords": [
     "ai",
     "screen-companion",
-    "claude",
     "electron",
     "windows",
     "accessibility",
     "voice-assistant"
   ],
-  "author": "tekram",
+  "author": "Neo contributors",
   "license": "MIT",
   "devDependencies": {
     "@electron-forge/cli": "^7.6.0",
@@ -34,13 +33,13 @@
     "@electron-forge/plugin-auto-unpack-natives": "^7.6.0",
     "@typescript-eslint/eslint-plugin": "^8.0.0",
     "@typescript-eslint/parser": "^8.0.0",
-    "electron": "^33.0.0",
+    "electron": "^43.1.0",
     "eslint": "^9.0.0",
     "typescript": "^5.7.0"
   },
-  "dependencies": {
-    "@types/ws": "^8.18.1",
-    "electron-updater": "^6.3.0",
-    "ws": "^8.20.0"
-  }
+  "overrides": {
+    "tar": "7.5.20",
+    "tmp": "0.2.7"
+  },
+  "productName": "Neo"
 }

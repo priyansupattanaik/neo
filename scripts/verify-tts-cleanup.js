@@ -1,0 +1,10 @@
+const assert = require("node:assert/strict");
+const { cleanSpeechText } = require("../dist/services/tts/text-cleanup");
+const cleaned = cleanSpeechText('Answer is 13.5, e.g. C:\\Reports\\Q1.pdf. [POINT:10,20] https://example.com/a?b=1\n{"tool":"click_uia"}\n✓ clicked');
+assert.match(cleaned, /13\.5/);
+assert.match(cleaned, /C:\\Reports\\Q1\.pdf/);
+assert.match(cleaned, /for example/);
+assert.match(cleaned, /link to example dot com/);
+assert.doesNotMatch(cleaned, /POINT|click_uia|clicked|https/);
+assert.equal(cleanSpeechText("A".repeat(900), 280).length, 280);
+console.log("PASS TTS cleanup: tags/JSON/actions/URLs cleaned; decimals and Windows paths preserved");

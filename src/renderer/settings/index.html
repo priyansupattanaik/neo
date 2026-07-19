@@ -1,430 +1,250 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Clicky Settings</title>
+  <title>Neo · Settings</title>
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap');
-
     :root {
-      --bg-primary: #0a0a0f;
-      --bg-secondary: rgba(255, 255, 255, 0.04);
-      --bg-tertiary: rgba(255, 255, 255, 0.06);
-      --bg-hover: rgba(255, 255, 255, 0.08);
-      --border: rgba(255, 255, 255, 0.08);
-      --border-focus: rgba(99, 140, 255, 0.5);
-      --text-primary: #f0f0f5;
-      --text-secondary: rgba(255, 255, 255, 0.55);
-      --text-tertiary: rgba(255, 255, 255, 0.3);
-      --accent: #638cff;
-      --accent-hover: #7da0ff;
-      --accent-glow: rgba(99, 140, 255, 0.15);
-      --success: #34d399;
-      --radius-sm: 8px;
-      --radius-md: 12px;
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --border: rgba(148, 163, 184, 0.2);
     }
-
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-
+    * { box-sizing: border-box; }
     body {
-      font-family: 'Inter', -apple-system, 'Segoe UI', sans-serif;
-      background: var(--bg-primary);
-      color: var(--text-primary);
-      padding: 24px;
-      -webkit-font-smoothing: antialiased;
-      overflow-y: auto;
+      margin: 0;
+      font: 14px/1.5 'Segoe UI', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 28px 24px 40px;
     }
-
-    body::-webkit-scrollbar { width: 4px; }
-    body::-webkit-scrollbar-track { background: transparent; }
-    body::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 4px; }
-
-    h1 {
-      font-size: 18px;
-      font-weight: 600;
-      letter-spacing: -0.02em;
-      margin-bottom: 24px;
-    }
-
-    .section-label {
-      font-size: 10px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: var(--text-tertiary);
-      margin: 24px 0 12px;
-    }
-
-    .section-label:first-of-type { margin-top: 0; }
-
-    .field { margin-bottom: 14px; }
-
-    label {
-      display: block;
-      font-size: 12px;
-      font-weight: 500;
-      color: var(--text-secondary);
-      margin-bottom: 6px;
-    }
-
-    input[type="text"], input[type="password"], select {
-      width: 100%;
-      padding: 9px 12px;
-      background: var(--bg-secondary);
+    .brand { display:flex; align-items:center; gap:10px; margin-bottom:8px; }
+    .brand img { width:34px; height:34px; filter:drop-shadow(0 0 8px rgba(37,99,235,.35)); }
+    h1 { font-size: 20px; margin: 0; }
+    p { color: var(--muted); margin: 0 0 16px; }
+    .card {
+      background: var(--card);
       border: 1px solid var(--border);
-      border-radius: var(--radius-sm);
-      color: var(--text-primary);
-      font-size: 13px;
-      font-family: inherit;
-      outline: none;
-      transition: all 0.2s ease;
+      border-radius: 12px;
+      padding: 16px 18px;
+      margin-bottom: 14px;
     }
-
-    input:focus, select:focus {
-      border-color: var(--border-focus);
-      background: var(--bg-tertiary);
-      box-shadow: 0 0 0 3px var(--accent-glow);
-    }
-
-    select { cursor: pointer; }
-    select option { background: #1a1a2e; }
-
-    .toggle-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 10px 0;
-    }
-
-    .toggle-row label { margin-bottom: 0; }
-
-    .toggle {
-      position: relative;
-      width: 40px;
-      height: 22px;
-      cursor: pointer;
-    }
-
-    .toggle input {
-      opacity: 0;
-      width: 0;
-      height: 0;
-    }
-
-    .toggle .slider {
-      position: absolute;
-      inset: 0;
-      background: rgba(255, 255, 255, 0.1);
-      border-radius: 11px;
-      transition: all 0.3s ease;
-    }
-
-    .toggle .slider::after {
-      content: '';
-      position: absolute;
-      width: 16px;
-      height: 16px;
-      background: #fff;
-      border-radius: 50%;
-      top: 3px;
-      left: 3px;
-      transition: all 0.3s ease;
-      box-shadow: 0 1px 3px rgba(0,0,0,0.3);
-    }
-
-    .toggle input:checked + .slider {
-      background: var(--accent);
-    }
-
-    .toggle input:checked + .slider::after {
-      left: 21px;
-    }
-
-    .status-bar {
-      margin-top: 24px;
-      padding: 12px 14px;
-      border-radius: var(--radius-md);
+    code, pre {
+      font-family: ui-monospace, Consolas, monospace;
       font-size: 12px;
-      font-weight: 500;
-      display: flex;
-      align-items: center;
-      gap: 8px;
     }
-
-    .status-bar.ok {
-      background: rgba(52, 211, 153, 0.08);
-      border: 1px solid rgba(52, 211, 153, 0.15);
-      color: var(--success);
+    code {
+      background: rgba(59, 130, 246, 0.15);
+      color: #93c5fd;
+      padding: 1px 6px;
+      border-radius: 4px;
     }
-
-    .status-bar.warn {
-      background: rgba(251, 191, 36, 0.08);
-      border: 1px solid rgba(251, 191, 36, 0.15);
-      color: #fbbf24;
+    pre {
+      background: #0b1220;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+      overflow-x: auto;
+      color: #cbd5e1;
+      margin: 0;
     }
-
-    .status-bar .dot {
-      width: 6px; height: 6px;
-      border-radius: 50%;
-      background: currentColor;
-    }
-
-    button.save {
-      margin-top: 20px;
-      width: 100%;
-      padding: 10px;
-      background: var(--accent);
-      color: #fff;
-      border: none;
-      border-radius: var(--radius-sm);
-      font-size: 13px;
-      font-weight: 600;
-      font-family: inherit;
-      cursor: pointer;
-      transition: all 0.2s ease;
-    }
-
-    button.save:hover {
-      background: var(--accent-hover);
-      box-shadow: 0 2px 12px rgba(99, 140, 255, 0.3);
-    }
-
-    button.save:active { transform: scale(0.98); }
+    .ok { color: #4ade80; }
+    .warn { color: #fbbf24; }
+    #status { font-weight: 600; margin-bottom: 12px; }
   </style>
 </head>
 <body>
-  <h1>Settings</h1>
+  <div class="brand"><img src="../../../assets/neo-mark.svg" alt=""><h1>Neo configuration</h1></div>
+  <p>API keys and models are <b>not</b> edited in the UI. Put them in the project <code>.env</code> file and restart Neo.</p>
 
-  <div class="section-label">API Keys</div>
-
-  <div class="field">
-    <label>Anthropic API Key</label>
-    <input type="password" id="anthropicApiKey" placeholder="sk-ant-...">
+  <div id="status" class="warn">Checking…</div>
+  <div class="card">
+    <p style="margin-bottom:8px;color:var(--text)"><b>Local engine readiness</b></p>
+    <div id="local-readiness" style="display:grid;gap:6px;color:var(--muted)">Checking local workers…</div>
+  </div>
+  <div class="card">
+    <p style="margin-bottom:8px;color:var(--text)"><b>Audio diagnostics</b></p>
+    <div id="diagnostics-status" class="warn">Checking…</div>
+    <label for="diagnostics-device" style="display:block;margin-top:10px;color:var(--muted)">Selected microphone</label>
+    <select id="diagnostics-device" style="width:100%;margin-top:5px;border:1px solid var(--border);border-radius:8px;padding:7px;background:#0b1220;color:var(--text)"><option value="">Default communications device</option></select>
+    <div style="display:flex;flex-wrap:wrap;gap:7px;margin-top:10px">
+      <button id="diagnostics-record" style="border:0;border-radius:8px;padding:7px 10px;background:#1d4ed8;color:#dbeafe;cursor:pointer">Record test</button>
+      <button id="diagnostics-play-raw" disabled style="border:0;border-radius:8px;padding:7px 10px;background:#334155;color:var(--text);cursor:pointer">Play raw</button>
+      <button id="diagnostics-play-processed" disabled style="border:0;border-radius:8px;padding:7px 10px;background:#334155;color:var(--text);cursor:pointer">Play processed</button>
+      <button id="diagnostics-stop-playback" disabled style="border:0;border-radius:8px;padding:7px 10px;background:#334155;color:var(--text);cursor:pointer">Stop playback</button>
+    </div>
+    <pre id="diagnostics-summary" style="margin-top:10px;white-space:pre-wrap">No microphone test recorded.</pre>
+    <button id="diagnostics-clear" style="margin-top:10px;border:0;border-radius:8px;padding:7px 10px;background:#334155;color:var(--text);cursor:pointer">Delete diagnostic captures</button>
   </div>
 
-  <div class="field">
-    <label>OpenAI API Key</label>
-    <input type="password" id="openaiApiKey" placeholder="sk-... (Whisper transcription + TTS)">
+  <div class="card" id="migration-card">
+    <p style="margin-bottom:8px;color:var(--text)"><b>Legacy settings migration</b></p>
+    <div id="migration-status" style="color:var(--muted)">Checking…</div>
+    <button id="migration-cleanup" hidden style="margin-top:10px;border:0;border-radius:9px;padding:8px 12px;background:#7f1d1d;color:#fee2e2;cursor:pointer">Delete legacy data…</button>
+  </div>
+  <div class="card" id="verification-card">
+    <p style="margin-bottom:8px;color:var(--text)"><b>Live agent verification</b></p>
+    <div id="verification-mode" class="warn">Checking mode…</div>
+    <div style="height:8px;border-radius:999px;background:#0b1220;overflow:hidden;margin:10px 0"><div id="verification-wave" style="height:100%;width:0;background:linear-gradient(90deg,#60a5fa,#a78bfa);border-radius:999px;transition:width .12s ease"></div></div>
+    <div id="verification-fields" style="display:grid;grid-template-columns:minmax(130px,auto) 1fr;gap:5px 12px;color:var(--muted);font:12px/1.45 ui-monospace,Consolas,monospace"></div>
+    <button id="verification-continue" disabled style="margin-top:12px;border:0;border-radius:9px;padding:8px 12px;background:#1d4ed8;color:#dbeafe;cursor:pointer">Continue next step</button>
+    <button id="verification-cancel" style="margin-top:12px;border:0;border-radius:9px;padding:8px 12px;background:#7f1d1d;color:#fee2e2;cursor:pointer">Cancel active task</button>
+  </div>
+  <div class="card">
+    <p style="margin-bottom:8px;color:var(--text)"><b>Optional cloud vision fallbacks</b>:</p>
+    <pre>NVIDIA_NIM_API_KEY=nvapi-...
+# and/or
+GROQ_API_KEY=gsk_...</pre>
   </div>
 
-  <div class="field">
-    <label>OpenRouter API Key</label>
-    <input type="password" id="openrouterApiKey" placeholder="sk-or-... (300+ models)">
+  <div class="card">
+    <p style="margin-bottom:8px;color:var(--text)"><b>Optional models / provider</b></p>
+    <pre>NEO_AI_PROVIDER=auto
+NEO_VISION_MODEL=nvidia/llama-3.1-nemotron-nano-vl-8b-v1
+GROQ_VISION_MODEL=meta-llama/llama-4-scout-17b-16e-instruct
+NEO_PREFER_GROQ=false</pre>
   </div>
 
-  <div class="field">
-    <label>AssemblyAI API Key</label>
-    <input type="password" id="assemblyaiApiKey" placeholder="Voice transcription">
+  <div class="card">
+    <p style="margin-bottom:8px;color:var(--text)"><b>Hotkeys / circle (no clash)</b></p>
+    <pre>PUSH_TO_TALK_HOTKEY=Ctrl+Shift
+# Voice: Ctrl+Shift+Space
+NEO_CIRCLE_EXPLAIN=true
+NEO_CIRCLE_VK=18
+# 18=Alt alone (default). Do not use 17=Ctrl with PTT.
+NEO_CIRCLE_REQUIRE_SOLO=true
+NEO_BUDDY_OFFSET_X=6
+NEO_BUDDY_OFFSET_Y=8</pre>
   </div>
 
-  <div class="field">
-    <label>ElevenLabs API Key</label>
-    <input type="password" id="elevenlabsApiKey" placeholder="Text-to-speech">
-  </div>
-
-  <div class="section-label">Proxy</div>
-
-  <div class="toggle-row">
-    <label>Use API proxy</label>
-    <label class="toggle">
-      <input type="checkbox" id="useProxy">
-      <span class="slider"></span>
-    </label>
-  </div>
-
-  <div class="field">
-    <label>Proxy URL</label>
-    <input type="text" id="proxyUrl" placeholder="https://your-worker.workers.dev">
-  </div>
-
-  <div class="section-label">Voice</div>
-
-  <div class="field">
-    <label>Push-to-Talk Hotkey</label>
-    <select id="pushToTalkHotkey">
-      <option value="Ctrl+Shift">Ctrl + Shift + Space</option>
-      <option value="Ctrl+Alt">Ctrl + Alt + Space</option>
-      <option value="Alt+Shift">Alt + Shift + Space</option>
-      <option value="Super+Shift">Win + Shift + Space</option>
-    </select>
-  </div>
-
-  <div class="field">
-    <label>Transcription Provider</label>
-    <select id="transcriptionProvider">
-      <option value="assemblyai">AssemblyAI (cloud)</option>
-      <option value="openai">OpenAI Whisper (cloud)</option>
-      <option value="whisper-local">Whisper Local (offline)</option>
-    </select>
-  </div>
-
-  <div class="field">
-    <label>Default Voice</label>
-    <select id="defaultVoice">
-      <option value="off">Off (text only)</option>
-      <option value="local">Windows Voice (offline, free)</option>
-      <option value="openai">OpenAI Voice (cloud, natural)</option>
-      <option value="elevenlabs">ElevenLabs Voice (cloud, premium)</option>
-    </select>
-  </div>
-
-  <div class="section-label">AI Provider</div>
-
-  <div class="field">
-    <label>Provider</label>
-    <select id="aiProvider">
-      <option value="anthropic">Anthropic (Claude)</option>
-      <option value="openai">OpenAI (GPT)</option>
-      <option value="openrouter">OpenRouter (300+ models)</option>
-    </select>
-  </div>
-
-  <div class="field" id="claudeModelGroup">
-    <label>Claude Model</label>
-    <select id="claudeModel">
-      <option value="claude-sonnet-4-6">Claude Sonnet 4.6 (latest)</option>
-      <option value="claude-opus-4-6">Claude Opus 4.6 (smartest)</option>
-      <option value="claude-sonnet-4-5-20250929">Claude Sonnet 4.5</option>
-      <option value="claude-haiku-4-5-20251001">Claude Haiku 4.5 (fastest)</option>
-    </select>
-  </div>
-
-  <div class="field" id="openaiModelGroup" style="display:none">
-    <label>OpenAI Model</label>
-    <select id="openaiModel">
-      <option value="gpt-5.4">GPT-5.4 (most capable)</option>
-      <option value="gpt-5.4-mini">GPT-5.4 Mini (fast + cheap)</option>
-      <option value="gpt-5.4-nano">GPT-5.4 Nano (cheapest)</option>
-      <option value="gpt-4.1">GPT-4.1</option>
-      <option value="gpt-4.1-mini">GPT-4.1 Mini</option>
-      <option value="gpt-4.1-nano">GPT-4.1 Nano</option>
-      <option value="gpt-4o">GPT-4o</option>
-      <option value="gpt-4o-mini">GPT-4o Mini</option>
-    </select>
-  </div>
-
-  <div class="field" id="openrouterModelGroup" style="display:none">
-    <label>OpenRouter Model</label>
-    <input type="text" id="openrouterModel" placeholder="e.g. anthropic/claude-sonnet-4-5, google/gemini-2.5-pro">
-  </div>
-
-  <div class="section-label">Window</div>
-
-  <div class="toggle-row">
-    <label>Always on top (chat stays visible)</label>
-    <label class="toggle">
-      <input type="checkbox" id="alwaysOnTop">
-      <span class="slider"></span>
-    </label>
-  </div>
-
-  <div class="toggle-row">
-    <label>Cursor buddy (blue glow follows mouse)</label>
-    <label class="toggle">
-      <input type="checkbox" id="cursorBuddyEnabled">
-      <span class="slider"></span>
-    </label>
-  </div>
-
-  <div class="section-label">Compliance</div>
-
-  <div class="toggle-row">
-    <label>HIPAA Mode (local processing only)</label>
-    <label class="toggle">
-      <input type="checkbox" id="hipaaMode">
-      <span class="slider"></span>
-    </label>
-  </div>
-
-  <div id="status" class="status-bar warn">
-    <div class="dot"></div>
-    <span>Enter your Anthropic API key to get started</span>
-  </div>
-
-  <button class="save" id="save">Save Settings</button>
+  <p style="font-size:12px">Copy from <code>.env.example</code> → <code>.env</code>, save, then fully restart <code>npm run dev</code>.</p>
 
   <script>
-    const fields = [
-      'anthropicApiKey', 'openaiApiKey', 'openrouterApiKey', 'assemblyaiApiKey', 'elevenlabsApiKey',
-      'proxyUrl', 'useProxy', 'pushToTalkHotkey', 'transcriptionProvider',
-      'aiProvider', 'claudeModel', 'openaiModel', 'openrouterModel',
-      'alwaysOnTop', 'cursorBuddyEnabled', 'hipaaMode'
-    ];
-
-    window.clicky.getSettings().then((settings) => {
-      fields.forEach((key) => {
-        const el = document.getElementById(key);
-        if (!el) return;
-        if (el.type === 'checkbox') el.checked = !!settings[key];
-        else el.value = settings[key] || '';
-      });
-
-      // Load defaultVoice from ttsEnabled + ttsProvider
-      const voiceSelect = document.getElementById('defaultVoice');
-      if (!settings.ttsEnabled) {
-        voiceSelect.value = 'off';
-      } else {
-        voiceSelect.value = settings.ttsProvider || 'local';
-      }
-
-      updateProviderUI();
-      updateStatus(settings);
+    const refreshMigration = () => window.neo.getMigrationStatus().then((status) => {
+      const label = document.getElementById('migration-status');
+      const button = document.getElementById('migration-cleanup');
+      if (!status) { label.textContent = 'No migration status available'; button.hidden = true; return; }
+      const names = status.migratedKeys?.length ? ' · copied: ' + status.migratedKeys.join(', ') : '';
+      label.textContent = status.state.replaceAll('_', ' ') + names + ' · old data was not deleted';
+      button.hidden = !status.cleanupAvailable;
     });
-
-    function updateProviderUI() {
-      const provider = document.getElementById('aiProvider').value;
-      document.getElementById('claudeModelGroup').style.display = provider === 'anthropic' ? '' : 'none';
-      document.getElementById('openaiModelGroup').style.display = provider === 'openai' ? '' : 'none';
-      document.getElementById('openrouterModelGroup').style.display = provider === 'openrouter' ? '' : 'none';
-    }
-
-    document.getElementById('aiProvider').addEventListener('change', updateProviderUI);
-    updateProviderUI();
-
-    document.getElementById('hipaaMode').addEventListener('change', (e) => {
-      if (e.target.checked) {
-        document.getElementById('transcriptionProvider').value = 'whisper-local';
-        document.getElementById('ttsProvider').value = 'local';
-      }
+    document.getElementById('migration-cleanup').addEventListener('click', async () => {
+      const result = await window.neo.cleanupLegacyData();
+      document.getElementById('migration-status').textContent = result.cleaned ? 'Legacy data deleted after confirmation' : 'Legacy data kept';
+      if (result.cleaned) document.getElementById('migration-cleanup').hidden = true;
     });
-
-    document.getElementById('save').addEventListener('click', () => {
-      const values = {};
-      fields.forEach((key) => {
-        const el = document.getElementById(key);
-        if (!el) return;
-        values[key] = el.type === 'checkbox' ? el.checked : el.value;
-        window.clicky.setSetting(key, values[key]);
-      });
-
-      // Save defaultVoice as ttsEnabled + ttsProvider
-      const voice = document.getElementById('defaultVoice').value;
-      if (voice === 'off') {
-        window.clicky.setSetting('ttsEnabled', false);
-      } else {
-        window.clicky.setSetting('ttsEnabled', true);
-        window.clicky.setSetting('ttsProvider', voice);
+    refreshMigration().catch(() => { document.getElementById('migration-status').textContent = 'Could not query migration status'; });
+    const verificationLabels = {
+      traceId: 'Trace ID', stepThrough: 'Step-through', stepThroughWaiting: 'Waiting approval', selectedMicrophone: 'Microphone', vadState: 'VAD', rawDurationMs: 'Raw duration', processedDurationMs: 'Processed duration',
+      sttModel: 'STT model', transcript: 'Transcript', sttLatencyMs: 'STT latency', intent: 'Intent', plan: 'Plan', activeTool: 'Active tool',
+      foregroundHwnd: 'Foreground HWND', targetSignature: 'UIA target', targetScore: 'Target score', vlmUsed: 'VLM used', coordinateActionAllowed: 'Coordinate action',
+      plannedPostcondition: 'Postcondition', verificationResult: 'Verification', loopCount: 'Loop count', sessionId: 'Session', ttsState: 'TTS', error: 'Errors'
+    };
+    const renderVerification = (state) => {
+      const mode = document.getElementById('verification-mode');
+      mode.className = state.dryRun ? 'warn' : 'ok';
+      mode.textContent = state.dryRun ? 'DRY-RUN · resolves and highlights targets · no input sent' : state.stepThrough ? 'STEP-THROUGH · input waits for explicit Continue' : 'LIVE MODE · verified actions may send Windows input';
+      document.getElementById('verification-continue').disabled = !state.stepThroughWaiting;
+      document.getElementById('verification-wave').style.width = Math.round(Math.max(0, Math.min(1, Number(state.waveformLevel || 0))) * 100) + '%';
+      const root = document.getElementById('verification-fields');
+      root.replaceChildren();
+      for (const [key, label] of Object.entries(verificationLabels)) {
+        const name = document.createElement('span');
+        name.textContent = label;
+        name.style.color = '#cbd5e1';
+        const value = document.createElement('span');
+        const raw = state[key];
+        value.textContent = Array.isArray(raw) ? (raw.join(' → ') || '—') : raw === null || raw === undefined || raw === '' ? '—' : String(raw);
+        if (key === 'error' && raw) value.style.color = '#fca5a5';
+        root.append(name, value);
       }
-      values.ttsEnabled = voice !== 'off';
-      values.ttsProvider = voice === 'off' ? 'local' : voice;
-
-      const status = document.getElementById('status');
-      status.textContent = '';
-      status.className = 'status-bar ok';
-      status.innerHTML = '<div class="dot"></div><span>Settings saved</span>';
-      setTimeout(() => updateStatus(values), 2000);
+    };
+    const refreshVerification = () => window.neo.getVerificationState().then(renderVerification);
+    document.getElementById('verification-continue').addEventListener('click', async () => {
+      await window.neo.continueVerificationStep();
+      await refreshVerification();
+    });    document.getElementById('verification-cancel').addEventListener('click', async () => {
+      await window.neo.cancelVerificationTask();
+      await refreshVerification();
     });
-
-    function updateStatus(settings) {
-      const status = document.getElementById('status');
-      if ((settings.useProxy && settings.proxyUrl) || settings.anthropicApiKey) {
-        status.className = 'status-bar ok';
-        status.innerHTML = '<div class="dot"></div><span>Ready</span>';
-      } else {
-        status.className = 'status-bar warn';
-        status.innerHTML = '<div class="dot"></div><span>Enter your Anthropic API key to get started</span>';
+    refreshVerification().catch(() => { document.getElementById('verification-mode').textContent = 'Could not query verification state'; });
+    setInterval(() => { refreshVerification().catch(() => {}); }, 500);
+    let diagnosticRecording = false;
+    const diagnosticRecord = document.getElementById('diagnostics-record');
+    const diagnosticSummary = document.getElementById('diagnostics-summary');
+    const setDiagnosticPlayback = (enabled) => {
+      document.getElementById('diagnostics-play-raw').disabled = !enabled;
+      document.getElementById('diagnostics-play-processed').disabled = !enabled;
+      document.getElementById('diagnostics-stop-playback').disabled = !enabled;
+    };
+    window.neo.listDiagnosticDevices().then((result) => {
+      const select = document.getElementById('diagnostics-device');
+      for (const device of result.devices || []) {
+        const option = document.createElement('option'); option.value = device.id; option.textContent = device.name + (device.isDefaultCommunications ? ' (communications default)' : ''); select.append(option);
       }
-    }
+      if (result.defaultCommunicationsId) select.value = result.defaultCommunicationsId;
+    }).catch((error) => { diagnosticSummary.textContent = 'Microphone list unavailable: ' + error.message; });
+    diagnosticRecord.addEventListener('click', async () => {
+      diagnosticRecord.disabled = true;
+      try {
+        if (!diagnosticRecording) {
+          await window.neo.startDiagnosticMicTest(document.getElementById('diagnostics-device').value || undefined);
+          diagnosticRecording = true; diagnosticRecord.textContent = 'Stop and analyze'; diagnosticSummary.textContent = 'Recording… speak a complete test phrase.';
+        } else {
+          const result = await window.neo.stopDiagnosticMicTest();
+          diagnosticRecording = false; diagnosticRecord.textContent = 'Record test'; setDiagnosticPlayback(true);
+          const clipping = Number(result.clippedPercent || 0);
+          diagnosticSummary.textContent = ['Device: ' + (result.deviceId || 'default'), 'Native: ' + result.nativeSampleRate + ' Hz · ' + result.nativeChannelCount + ' channel(s)', 'Processed: ' + result.outputSampleRate + ' Hz mono PCM16', 'Duration: ' + Math.round(result.durationMs) + ' ms', 'Peak: ' + Number(result.peak || 0).toFixed(3) + (clipping > 0.1 ? ' · CLIPPING WARNING' : ''), 'RMS: ' + Number(result.rms || 0).toFixed(4), 'VAD: ' + (result.vad?.hasSpeech ? 'speech' : result.vad?.available ? 'silence' : 'unavailable'), 'Transcript: ' + (result.transcript || '(none)'), 'STT: ' + result.model + ' · ' + result.sttLatencyMs + ' ms'].join('\n');
+        }
+      } catch (error) { diagnosticRecording = false; diagnosticRecord.textContent = 'Record test'; diagnosticSummary.textContent = 'Microphone test failed: ' + error.message; }
+      finally { diagnosticRecord.disabled = false; }
+    });
+    document.getElementById('diagnostics-play-raw').addEventListener('click', () => window.neo.playDiagnosticMicTest('raw'));
+    document.getElementById('diagnostics-play-processed').addEventListener('click', () => window.neo.playDiagnosticMicTest('processed'));
+    document.getElementById('diagnostics-stop-playback').addEventListener('click', () => window.neo.stopDiagnosticPlayback());
+    const refreshDiagnostics = () => window.neo.getDiagnosticsStatus().then((status) => {
+      const el = document.getElementById('diagnostics-status');
+      el.className = status.enabled ? 'warn' : 'ok';
+      el.textContent = status.enabled
+        ? 'CAPTURE ENABLED · ' + status.traceCount + ' traces · retained ' + status.retentionDays + ' days'
+        : 'Capture off (normal mode) · ' + status.traceCount + ' saved traces';
+    });
+    document.getElementById('diagnostics-clear').addEventListener('click', async () => {
+      const result = await window.neo.clearDiagnostics();
+      document.getElementById('diagnostics-status').textContent = 'Deleted ' + result.removed + ' diagnostic entries';
+      await refreshDiagnostics();
+    });
+    refreshDiagnostics().catch(() => { document.getElementById('diagnostics-status').textContent = 'Could not query diagnostics'; });
+    window.neo.getLocalReadiness().then((engines) => {
+      const labels = { native: 'Windows core', stt: 'Faster-Whisper', vad: 'Silero VAD', planner: 'Qwen planner', vision: 'Local vision fallback', tts: 'Kokoro TTS' };
+      const root = document.getElementById('local-readiness');
+      root.innerHTML = Object.entries(engines).map(([key, value]) => {
+        const ready = value.ready === true;
+        const fallback = value.fallback && !ready ? ' · fallback: ' + value.fallback : '';
+        const reason = !ready && value.reason ? ' · ' + String(value.reason).replaceAll('_', ' ') : '';
+        return '<div class="' + (ready ? 'ok' : 'warn') + '">' + (ready ? '✓ ' : '○ ') + labels[key] + (ready ? ' ready' : ' not installed') + reason + fallback + '</div>';
+      }).join('');
+    }).catch(() => {
+      document.getElementById('local-readiness').textContent = 'Could not query local engines';
+    });
+    window.neo.getSettings().then((s) => {
+      const el = document.getElementById('status');
+      const has = (v) => v && String(v).trim() && String(v).trim() !== '';
+      if (has(s.nvidiaNimApiKey) || has(s.groqApiKey)) {
+        el.className = 'ok';
+        const parts = [];
+        if (has(s.nvidiaNimApiKey)) parts.push('NVIDIA');
+        if (has(s.groqApiKey)) parts.push('Groq');
+        el.textContent = 'Ready — keys loaded from .env (' + parts.join(' + ') + ', provider=' + (s.aiProvider || 'auto') + ')';
+      } else {
+        el.className = 'warn';
+        el.textContent = 'Local voice and reasoning defaults are active. Cloud providers are optional fallbacks configured explicitly in .env.';
+      }
+    }).catch(() => {
+      document.getElementById('status').textContent = 'Could not read config';
+    });
   </script>
 </body>
 </html>

@@ -1,0 +1,22 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { migrateLegacyUxSettings, cleanupMigratedLegacyData } = require("../dist/main/settings-migration");
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), "neo-settings-migration-"));
+const legacy = path.join(root, "legacy");
+const target = path.join(root, "Neo");
+fs.mkdirSync(legacy);
+fs.writeFileSync(path.join(legacy, "settings.json"), "\uFEFF" + JSON.stringify({ alwaysOnTop: true, cursorBuddyEnabled: false, autoClickEnabled: true, apiKey: "must-not-migrate", provider: "legacy" }));
+const status = migrateLegacyUxSettings(target, legacy);
+assert.equal(status.state, "migrated");
+assert.deepEqual(JSON.parse(fs.readFileSync(path.join(target, "settings.json"), "utf8")), { alwaysOnTop: true, cursorBuddyEnabled: false, autoClickEnabled: true });
+assert.equal(fs.existsSync(legacy), true);
+assert.equal(migrateLegacyUxSettings(target, legacy).state, "already_checked");
+assert.equal(cleanupMigratedLegacyData({ ...status, markerPath: path.join(root, "wrong-marker") }), false);
+assert.equal(fs.existsSync(legacy), true);
+assert.equal(cleanupMigratedLegacyData(status), true);
+assert.equal(fs.existsSync(legacy), false);
+fs.rmSync(root, { recursive: true, force: true });
+console.log("PASS settings migration: safe boolean allowlist, validated atomic copy, marker, no secret/provider copy, no automatic deletion, guarded cleanup");

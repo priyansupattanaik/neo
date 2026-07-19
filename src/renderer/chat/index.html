@@ -2,27 +2,25 @@
 <html>
 <head>
   <meta charset="UTF-8">
-  <title>Clicky</title>
-  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js" defer></script>
+  <title>Neo</title>
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap');
 
     :root {
-      --bg-primary: #0a0a0f;
-      --bg-secondary: rgba(255, 255, 255, 0.04);
-      --bg-tertiary: rgba(255, 255, 255, 0.06);
-      --bg-hover: rgba(255, 255, 255, 0.08);
-      --border: rgba(255, 255, 255, 0.08);
-      --border-focus: rgba(99, 140, 255, 0.5);
-      --text-primary: #f0f0f5;
-      --text-secondary: rgba(255, 255, 255, 0.55);
-      --text-tertiary: rgba(255, 255, 255, 0.3);
-      --accent: #638cff;
-      --accent-hover: #7da0ff;
-      --accent-glow: rgba(99, 140, 255, 0.15);
-      --success: #34d399;
+      --bg-primary: #f0f7ff;
+      --bg-secondary: rgba(255, 255, 255, 0.82);
+      --bg-tertiary: rgba(239, 246, 255, 0.96);
+      --bg-hover: rgba(219, 234, 254, 0.9);
+      --border: rgba(59, 130, 246, 0.2);
+      --border-focus: rgba(37, 99, 235, 0.5);
+      --text-primary: #0f172a;
+      --text-secondary: rgba(15, 23, 42, 0.72);
+      --text-tertiary: rgba(15, 23, 42, 0.45);
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --accent-glow: rgba(59, 130, 246, 0.18);
+      --success: #38bdf8;
       --error: #f87171;
-      --msg-user: linear-gradient(135deg, #638cff 0%, #5a7af5 100%);
+      --msg-user: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
       --msg-assistant: rgba(255, 255, 255, 0.05);
       --radius-sm: 8px;
       --radius-md: 12px;
@@ -33,7 +31,7 @@
     * { margin: 0; padding: 0; box-sizing: border-box; }
 
     body {
-      font-family: 'Inter', -apple-system, 'Segoe UI', sans-serif;
+      font-family: 'Segoe UI', system-ui, sans-serif;
       background: var(--bg-primary);
       color: var(--text-primary);
       height: 100vh;
@@ -43,7 +41,7 @@
       -webkit-font-smoothing: antialiased;
     }
 
-    /* ── Title Bar ── */
+    /* -- Title Bar -- */
     #titlebar {
       height: 48px;
       padding: 0 16px;
@@ -64,7 +62,7 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      filter: drop-shadow(0 2px 6px rgba(99, 140, 255, 0.4));
+      filter: drop-shadow(0 2px 8px rgba(34, 197, 94, 0.28));
     }
 
     #titlebar .logo svg {
@@ -142,7 +140,7 @@
       color: var(--error);
     }
 
-    /* ── Setup Panel ── */
+    /* -- Setup Panel -- */
     #setup {
       padding: 20px;
       background: rgba(255, 255, 255, 0.02);
@@ -243,7 +241,7 @@
 
     .btn-primary:hover {
       background: var(--accent-hover);
-      box-shadow: 0 2px 12px rgba(99, 140, 255, 0.3);
+      box-shadow: 0 2px 12px rgba(34, 197, 94, 0.22);
     }
 
     .btn-primary:active { transform: scale(0.97); }
@@ -268,7 +266,7 @@
       text-decoration: none;
     }
 
-    /* ── Messages ── */
+    /* -- Messages -- */
     #messages {
       flex: 1;
       overflow-y: auto;
@@ -306,7 +304,7 @@
       background: var(--msg-user);
       color: #fff;
       border-radius: var(--radius-lg) var(--radius-lg) 4px var(--radius-lg);
-      box-shadow: 0 2px 8px rgba(99, 140, 255, 0.2);
+      box-shadow: 0 2px 8px rgba(34, 197, 94, 0.2);
     }
 
     .msg.assistant {
@@ -325,7 +323,7 @@
       padding: 8px 0;
     }
 
-    /* Markdown in assistant messages — compact spacing */
+    /* Markdown in assistant messages � compact spacing */
     .msg.assistant p { margin: 0 0 4px; line-height: 1.5; }
     .msg.assistant p:last-child { margin-bottom: 0; }
     .msg.assistant p + p { margin-top: 2px; }
@@ -362,7 +360,7 @@
       border-radius: 4px;
       font-family: 'Cascadia Code', 'Consolas', 'SF Mono', monospace;
       font-size: 12px;
-      color: #e2b3ff;
+      color: #166534;
     }
 
     .msg.assistant pre {
@@ -441,7 +439,7 @@
       30% { transform: scale(1.3); opacity: 1; }
     }
 
-    /* ── Input Area ── */
+    /* -- Input Area -- */
     #input-area {
       padding: 14px 16px;
       background: rgba(255, 255, 255, 0.02);
@@ -544,7 +542,7 @@
       to { opacity: 1; }
     }
 
-    /* ── Status Bar ── */
+    /* -- Status Bar -- */
     .status-bar {
       padding: 8px 16px;
       display: flex;
@@ -577,6 +575,35 @@
       background: rgba(52, 211, 153, 0.05);
       border-top-color: rgba(52, 211, 153, 0.15);
     }
+
+    .status-bar.error {
+      color: #f59e0b;
+      background: rgba(245, 158, 11, 0.08);
+      border-top-color: rgba(245, 158, 11, 0.2);
+    }
+
+    /* Live frequency waveform (FFT) — not a fake progress bar */
+    .level-meter {
+      margin-left: auto;
+      width: 120px;
+      height: 28px;
+      border-radius: 6px;
+      background: rgba(0,0,0,0.06);
+      overflow: hidden;
+      flex-shrink: 0;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      gap: 2px;
+      padding: 4px 6px;
+    }
+    .level-meter.hidden { display: none; }
+    .level-meter canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .level-fill { display: none; }
 
     @keyframes statusIn {
       from { opacity: 0; transform: translateY(4px); }
@@ -633,7 +660,7 @@
 
     #send svg { width: 16px; height: 16px; }
 
-    /* ── Welcome state ── */
+    /* -- Welcome state -- */
     .welcome {
       flex: 1;
       display: flex;
@@ -689,7 +716,7 @@
       color: var(--text-secondary);
     }
 
-    /* ── Help Links ── */
+    /* -- Help Links -- */
     .help-links {
       display: flex;
       flex-wrap: wrap;
@@ -728,75 +755,40 @@
 
     .help-link:hover svg { opacity: 0.8; }
 
-    /* ── Help Dropdown ── */
-    #help-menu {
-      position: absolute;
-      top: 48px;
-      right: 12px;
-      background: #161620;
-      border: 1px solid var(--border);
-      border-radius: var(--radius-md);
-      padding: 6px;
-      min-width: 200px;
-      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
-      z-index: 100;
-      display: none;
-      animation: menuIn 0.15s ease;
+    /* -- Help Dropdown -- */
+    #history-panel {
+      position: fixed; top: 46px; right: 10px; width: min(340px, calc(100vw - 20px)); max-height: calc(100vh - 116px);
+      display: none; flex-direction: column; gap: 10px; padding: 12px; z-index: 1000;
+      background: rgba(15, 23, 42, 0.98); border: 1px solid var(--border); border-radius: 16px;
+      box-shadow: 0 18px 48px rgba(0,0,0,.35); backdrop-filter: blur(16px);
     }
-
-    #help-menu.visible { display: block; }
-
-    @keyframes menuIn {
-      from { opacity: 0; transform: translateY(-4px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-
-    #help-menu a {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 8px 10px;
-      color: var(--text-secondary);
-      text-decoration: none;
-      font-size: 12px;
-      border-radius: 6px;
-      transition: all 0.15s ease;
-      cursor: pointer;
-    }
-
-    #help-menu a:hover {
-      background: var(--bg-hover);
-      color: var(--text-primary);
-    }
-
-    #help-menu a svg {
-      width: 14px;
-      height: 14px;
-      opacity: 0.5;
-      flex-shrink: 0;
-    }
-
-    #help-menu .divider {
-      height: 1px;
-      background: var(--border);
-      margin: 4px 0;
-    }
+    #history-panel.visible { display: flex; }
+    .history-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+    .history-head strong { font-size:13px; }
+    .history-new { border:0; border-radius:10px; background:var(--accent); color:white; padding:7px 10px; cursor:pointer; }
+    #history-list { overflow:auto; display:grid; gap:7px; }
+    .history-row { display:grid; grid-template-columns:1fr auto; gap:6px; align-items:center; padding:9px; border:1px solid var(--border); border-radius:12px; background:rgba(255,255,255,.025); }
+    .history-open { min-width:0; border:0; background:transparent; color:var(--text-primary); text-align:left; cursor:pointer; padding:0; }
+    .history-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; font-weight:600; }
+    .history-meta { color:var(--text-tertiary); font-size:10px; margin-top:3px; }
+    .history-actions { display:flex; gap:3px; }
+    .history-controls { display:flex; align-items:center; gap:10px; flex-wrap:wrap; color:var(--text-secondary); font-size:11px; }
+    .history-controls label { display:flex; align-items:center; gap:5px; }
+    .history-clear { margin-left:auto; border:0; border-radius:8px; background:rgba(248,113,113,.12); color:#f87171; padding:5px 8px; cursor:pointer; }
+    .history-action { border:0; border-radius:8px; background:transparent; color:var(--text-secondary); cursor:pointer; padding:5px 6px; }
+    .history-action:hover { background:rgba(255,255,255,.08); color:var(--text-primary); }
   </style>
 </head>
 <body>
   <!-- Title Bar -->
   <div id="titlebar">
-    <div class="logo"><svg viewBox="0 0 24 24" fill="none"><defs><linearGradient id="gem" x1="0" y1="0" x2="24" y2="24"><stop offset="0%" stop-color="#638cff"/><stop offset="100%" stop-color="#a78bfa"/></linearGradient></defs><path d="M12 2L22 12L12 22L2 12Z" fill="url(#gem)"/><path d="M12 2L17 7L12 12L7 7Z" fill="rgba(255,255,255,0.25)"/><path d="M12 12L17 7L22 12L17 17Z" fill="rgba(255,255,255,0.1)"/></svg></div>
-    <span class="title">Clicky</span>
+    <div class="logo"><svg viewBox="-18 -18 156 156" fill="none"><defs><linearGradient id="neo-accent-chat" x1="28" y1="16" x2="108" y2="91" gradientUnits="userSpaceOnUse"><stop stop-color="#60B5FF"/><stop offset="1" stop-color="#2F9EFF"/></linearGradient><linearGradient id="neo-blue-chat" x1="24" y1="12" x2="69" y2="108" gradientUnits="userSpaceOnUse"><stop stop-color="#2E80FF"/><stop offset="1" stop-color="#1559E8"/></linearGradient></defs><path d="M28 12c-5.8-3.4-12.6 1.7-10.8 8.2l23 84.1c1.8 6.7 10.2 8.8 15 3.8l58.1-40.9c6.3-4.4 6.1-10.8-.4-15L28 12Z" fill="url(#neo-accent-chat)"/><path d="M28 12c-5.8-3.4-12.6 1.7-10.8 8.2l23 84.1c1.8 6.7 10.2 8.8 15 3.8l34.1-40.5c4.4-5.2 3.6-11.8-1.8-15.9L28 12Z" fill="url(#neo-blue-chat)"/></svg></div>
+    <span class="title">Neo</span>
     <div class="status" id="status-dot"></div>
-    <button class="gear-btn" id="pin-btn" title="Pin on top">
+    <button class="gear-btn" id="history-btn" title="Conversation history" aria-label="Conversation history" aria-expanded="false">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12a9 9 0 109-9 9 9 0 00-6.4 2.6L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>
+    </button>    <button class="gear-btn" id="pin-btn" title="Pin on top">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 01-1.11 1.79l-1.78.9A2 2 0 005 15.24V16a1 1 0 001 1h12a1 1 0 001-1v-.76a2 2 0 00-1.11-1.79l-1.78-.9A2 2 0 0115 10.76V7a1 1 0 011-1 1 1 0 001-1V4a1 1 0 00-1-1H8a1 1 0 00-1 1v1a1 1 0 001 1 1 1 0 011 1z"/></svg>
-    </button>
-    <button class="gear-btn" id="toggle-setup" title="API Keys">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 1v2m0 18v2M4.22 4.22l1.42 1.42m12.72 12.72l1.42 1.42M1 12h2m18 0h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
-    </button>
-    <button class="gear-btn" id="help-btn" title="Help & Docs">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
     </button>
     <div class="window-controls">
       <button class="win-btn" id="btn-minimize" title="Minimize">
@@ -808,115 +800,24 @@
     </div>
   </div>
 
-  <!-- Help Menu Dropdown -->
-  <div id="help-menu">
-    <a data-href="https://github.com/tekram/clicky-windows/blob/master/docs/getting-started.md">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
-      Getting Started
-    </a>
-    <a data-href="https://github.com/tekram/clicky-windows/blob/master/docs/voice-and-tts.md">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path d="M19 10v2a7 7 0 01-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
-      Voice & TTS Setup
-    </a>
-    <a data-href="https://github.com/tekram/clicky-windows/blob/master/docs/hipaa-mode.md">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-      HIPAA Mode
-    </a>
-    <a data-href="https://github.com/tekram/clicky-windows/blob/master/docs/proxy-setup.md">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
-      Proxy Setup
-    </a>
-    <div class="divider"></div>
-    <a data-href="https://github.com/tekram/clicky-windows/blob/master/docs/troubleshooting.md">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-      Troubleshooting
-    </a>
-    <a data-href="https://github.com/tekram/clicky-windows/issues">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z"/></svg>
-      Report an Issue
-    </a>
-  </div>
-
-  <!-- Setup Panel -->
-  <div id="setup" class="hidden">
-    <h3>Connect your API keys</h3>
-
-    <div class="key-group">
-      <label>AI Provider</label>
-      <select id="setup-provider" style="width:100%;padding:8px 12px;background:var(--bg-secondary);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text-primary);font-size:12px;font-family:inherit;outline:none;">
-        <option value="anthropic">Anthropic (Claude)</option>
-        <option value="openai">OpenAI (GPT)</option>
-        <option value="openrouter">OpenRouter (300+ models)</option>
-      </select>
-    </div>
-
-    <div class="key-group" id="setup-model-group">
-      <label>Model</label>
-      <select id="setup-model" style="width:100%;padding:8px 12px;background:var(--bg-secondary);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text-primary);font-size:12px;font-family:inherit;outline:none;">
-      </select>
-    </div>
-
-    <div class="key-group">
-      <label>Anthropic Key <span class="badge" id="badge-anthropic">required</span></label>
-      <input type="password" id="key-anthropic" placeholder="sk-ant-api03-...">
-    </div>
-
-    <div class="key-group">
-      <label>OpenAI Key <span class="badge" id="badge-openai">optional</span></label>
-      <input type="password" id="key-openai" placeholder="sk-... (GPT, voice, TTS)">
-    </div>
-
-    <div class="key-group">
-      <label>OpenRouter Key <span class="badge" id="badge-openrouter">optional</span></label>
-      <input type="password" id="key-openrouter" placeholder="sk-or-... (300+ models)">
-    </div>
-
-    <div class="key-group">
-      <label>AssemblyAI <span class="badge optional">optional</span></label>
-      <input type="password" id="key-assemblyai" placeholder="Voice transcription key">
-    </div>
-
-    <div class="key-group">
-      <label>ElevenLabs <span class="badge optional">optional</span></label>
-      <input type="password" id="key-elevenlabs" placeholder="Text-to-speech key">
-    </div>
-
-    <div class="setup-footer">
-      <button class="btn-primary" id="save-keys">Save</button>
-      <span class="saved" id="saved-msg">Saved</span>
-    </div>
-
-    <p class="setup-hint">Pick a provider above. You need at least one AI key to get started.</p>
-  </div>
-
+  <aside id="history-panel" aria-label="Conversation history">
+    <div class="history-head"><strong>Conversations</strong><button class="history-new" id="history-new">New</button></div>
+    <div class="history-controls"><label><input type="checkbox" id="memory-enabled" checked> Save history</label><label><input type="checkbox" id="private-session"> Private</label><button class="history-clear" id="history-clear">Clear all</button></div>
+    <div id="history-list" role="list"></div>
+  </aside>
   <!-- Messages -->
   <div id="messages">
     <div class="welcome" id="welcome">
-      <div class="icon"><svg viewBox="0 0 24 24" fill="none"><defs><linearGradient id="gem-lg" x1="0" y1="0" x2="24" y2="24"><stop offset="0%" stop-color="#638cff"/><stop offset="100%" stop-color="#a78bfa"/></linearGradient></defs><path d="M12 2L22 12L12 22L2 12Z" fill="url(#gem-lg)"/><path d="M12 2L17 7L12 12L7 7Z" fill="rgba(255,255,255,0.25)"/><path d="M12 12L17 7L22 12L17 17Z" fill="rgba(255,255,255,0.1)"/></svg></div>
-      <h2>What can I help with?</h2>
-      <p>I can see your screen and answer questions about what's on it. Just type below.</p>
+      <div class="icon"><svg viewBox="-18 -18 156 156" fill="none"><defs><linearGradient id="neo-accent-welcome" x1="28" y1="16" x2="108" y2="91" gradientUnits="userSpaceOnUse"><stop stop-color="#60B5FF"/><stop offset="1" stop-color="#2F9EFF"/></linearGradient><linearGradient id="neo-blue-welcome" x1="24" y1="12" x2="69" y2="108" gradientUnits="userSpaceOnUse"><stop stop-color="#2E80FF"/><stop offset="1" stop-color="#1559E8"/></linearGradient></defs><path d="M28 12c-5.8-3.4-12.6 1.7-10.8 8.2l23 84.1c1.8 6.7 10.2 8.8 15 3.8l58.1-40.9c6.3-4.4 6.1-10.8-.4-15L28 12Z" fill="url(#neo-accent-welcome)"/><path d="M28 12c-5.8-3.4-12.6 1.7-10.8 8.2l23 84.1c1.8 6.7 10.2 8.8 15 3.8l34.1-40.5c4.4-5.2 3.6-11.8-1.8-15.9L28 12Z" fill="url(#neo-blue-welcome)"/></svg></div>
+      <h2>Ask Neo</h2>
+      <p>Type a question, or hold the mic / hotkey to speak.</p>
       <div class="shortcuts">
-        <kbd>Enter</kbd><span style="color:var(--text-tertiary);font-size:11px">to send</span>
+        <kbd>Enter</kbd><span style="color:var(--text-tertiary);font-size:11px">send</span>
+        <kbd style="margin-left:8px">Ctrl+Shift+Space</kbd><span style="color:var(--text-tertiary);font-size:11px">voice</span>
       </div>
-
-      <div class="help-links">
-        <a class="help-link" data-href="https://github.com/tekram/clicky-windows/blob/master/docs/getting-started.md">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
-          Docs
-        </a>
-        <a class="help-link" data-href="https://github.com/tekram/clicky-windows/blob/master/docs/voice-and-tts.md">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path d="M19 10v2a7 7 0 01-14 0v-2"/></svg>
-          Voice
-        </a>
-        <a class="help-link" data-href="https://github.com/tekram/clicky-windows/blob/master/docs/hipaa-mode.md">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-          HIPAA
-        </a>
-        <a class="help-link" data-href="https://github.com/tekram/clicky-windows/blob/master/docs/troubleshooting.md">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-          Help
-        </a>
-      </div>
+      <p style="margin-top:12px;font-size:11px;color:var(--text-tertiary);line-height:1.45">
+        “What’s on my screen?” · “Open D drive and folder Migration” · Voice: <kbd>Ctrl+Shift+Space</kbd> · Brush explain: hold <b>Alt</b> alone and draw
+      </p>
     </div>
   </div>
 
@@ -924,6 +825,10 @@
   <div id="status-bar" class="status-bar hidden">
     <div class="status-dot-anim"></div>
     <span id="status-text"></span>
+    <div id="level-meter" class="level-meter hidden" title="Live mic frequency">
+      <canvas id="wave-canvas" width="240" height="56"></canvas>
+      <div id="level-fill" class="level-fill"></div>
+    </div>
   </div>
 
   <!-- Input -->
@@ -933,7 +838,7 @@
       <span id="tts-label" style="font-size:9px;font-weight:600;letter-spacing:0.02em;margin-left:2px;"></span>
     </button>
     <input type="text" id="input" placeholder="Ask about your screen..." autofocus>
-    <button id="mic-btn" class="mic-btn" title="Push to talk (or Ctrl+Alt+Space)">
+    <button id="mic-btn" class="mic-btn" title="Push to talk (or Ctrl+Shift+Space)">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path d="M19 10v2a7 7 0 01-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
     </button>
     <button id="send">
@@ -942,7 +847,7 @@
   </div>
 
   <script>
-    // Global error handler — shows errors visually
+    // Global error handler � shows errors visually
     window.onerror = function(msg, src, line, col, err) {
       const el = document.createElement('div');
       el.style.cssText = 'position:fixed;top:0;left:0;right:0;padding:10px;background:red;color:white;font-size:12px;z-index:99999;word-break:break-all;';
@@ -953,204 +858,100 @@
     const messages = document.getElementById('messages');
     const input = document.getElementById('input');
     const sendBtn = document.getElementById('send');
-    const welcome = document.getElementById('welcome');
-    const keyAnthropicInput = document.getElementById('key-anthropic');
-    const keyOpenaiInput = document.getElementById('key-openai');
-    const keyOpenrouterInput = document.getElementById('key-openrouter');
-    const keyAssemblyaiInput = document.getElementById('key-assemblyai');
-    const keyElevenlabsInput = document.getElementById('key-elevenlabs');
-    const setupProvider = document.getElementById('setup-provider');
-    const setupModel = document.getElementById('setup-model');
-    const badgeAnthropic = document.getElementById('badge-anthropic');
-    const badgeOpenai = document.getElementById('badge-openai');
-    const badgeOpenrouter = document.getElementById('badge-openrouter');
+    let welcome = document.getElementById('welcome');
+    const statusDot = document.getElementById('status-dot');
+    const historyBtn = document.getElementById('history-btn');
+    const historyPanel = document.getElementById('history-panel');
+    const historyList = document.getElementById('history-list');
+    let activeSessionId = null;
+    const memoryEnabledToggle = document.getElementById("memory-enabled");
+    const privateSessionToggle = document.getElementById("private-session");
 
-    const modelOptions = {
-      anthropic: [
-        { value: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6 (latest)' },
-        { value: 'claude-opus-4-6', label: 'Claude Opus 4.6 (smartest)' },
-        { value: 'claude-sonnet-4-5-20250929', label: 'Claude Sonnet 4.5' },
-        { value: 'claude-haiku-4-5-20251001', label: 'Claude Haiku 4.5 (fastest)' },
-      ],
-      openai: [
-        { value: 'gpt-5.4', label: 'GPT-5.4 (most capable)' },
-        { value: 'gpt-5.4-mini', label: 'GPT-5.4 Mini (fast + cheap)' },
-        { value: 'gpt-5.4-nano', label: 'GPT-5.4 Nano (cheapest)' },
-        { value: 'gpt-4.1', label: 'GPT-4.1' },
-        { value: 'gpt-4.1-mini', label: 'GPT-4.1 Mini' },
-        { value: 'gpt-4.1-nano', label: 'GPT-4.1 Nano' },
-        { value: 'gpt-4o', label: 'GPT-4o' },
-        { value: 'gpt-4o-mini', label: 'GPT-4o Mini' },
-      ],
-      openrouter: [
-        { value: 'anthropic/claude-sonnet-4-6', label: 'Claude Sonnet 4.6' },
-        { value: 'anthropic/claude-opus-4-6', label: 'Claude Opus 4.6' },
-        { value: 'openai/gpt-5.4', label: 'GPT-5.4' },
-        { value: 'openai/gpt-4o', label: 'GPT-4o' },
-        { value: 'google/gemini-2.5-pro', label: 'Gemini 2.5 Pro' },
-        { value: 'google/gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
-        { value: 'meta-llama/llama-4-maverick', label: 'Llama 4 Maverick' },
-        { value: 'deepseek/deepseek-r1', label: 'DeepSeek R1' },
-        { value: 'mistralai/mistral-large', label: 'Mistral Large' },
-      ],
-    };
-
-    function updateProviderUI() {
-      const provider = setupProvider.value;
-      const options = modelOptions[provider] || [];
-      setupModel.innerHTML = options.map(o =>
-        `<option value="${o.value}">${o.label}</option>`
-      ).join('');
-
-      badgeAnthropic.className = provider === 'anthropic' ? 'badge required' : 'badge optional';
-      badgeAnthropic.textContent = provider === 'anthropic' ? 'required' : 'optional';
-      badgeOpenai.className = provider === 'openai' ? 'badge required' : 'badge optional';
-      badgeOpenai.textContent = provider === 'openai' ? 'required' : 'optional';
-      badgeOpenrouter.className = provider === 'openrouter' ? 'badge required' : 'badge optional';
-      badgeOpenrouter.textContent = provider === 'openrouter' ? 'required' : 'optional';
+    function showConversation(state) {
+      messages.replaceChildren();
+      const entries = state?.messages || [];
+      activeSessionId = state?.sessionId || null;
+      if (!entries.length) {
+        welcome = document.createElement('div');
+        welcome.className = 'welcome';
+        const heading = document.createElement('h2'); heading.textContent = 'New conversation';
+        const text = document.createElement('p'); text.textContent = 'Ask Neo about your screen or start a desktop task.';
+        welcome.append(heading, text); messages.appendChild(welcome); firstMessage = true;
+        return;
+      }
+      welcome = null; firstMessage = false;
+      for (const entry of entries) addMessage(entry.content, entry.role);
     }
 
-    setupProvider.addEventListener('change', updateProviderUI);
-    const saveKeysBtn = document.getElementById('save-keys');
-    const savedMsg = document.getElementById('saved-msg');
-    const setup = document.getElementById('setup');
-    const statusDot = document.getElementById('status-dot');
-    const toggleSetupBtn = document.getElementById('toggle-setup');
+    async function refreshHistory() {
+      const sessions = await window.neo.listConversations();
+      historyList.replaceChildren();
+      for (const session of sessions) {
+        const row = document.createElement('div'); row.className = 'history-row'; row.setAttribute('role', 'listitem');
+        const open = document.createElement('button'); open.className = 'history-open';
+        const title = document.createElement('div'); title.className = 'history-title'; title.textContent = session.title;
+        const meta = document.createElement('div'); meta.className = 'history-meta'; meta.textContent = session.messageCount + ' messages · ' + new Date(session.updatedAt).toLocaleString();
+        open.append(title, meta); open.addEventListener('click', async () => { showConversation(await window.neo.resumeConversation(session.id)); historyPanel.classList.remove('visible'); historyBtn.setAttribute('aria-expanded', 'false'); });
+        const actions = document.createElement('div'); actions.className = 'history-actions';
+        const action = (label, handler) => { const button = document.createElement('button'); button.className = 'history-action'; button.title = label; button.setAttribute('aria-label', label); button.textContent = label[0]; button.addEventListener('click', handler); return button; };
+        actions.append(
+          action('Rename', async () => { const value = prompt('Conversation name', session.title); if (value?.trim()) { await window.neo.renameConversation(session.id, value.trim()); await refreshHistory(); } }),
+          action('Export', async () => { await window.neo.exportConversation(session.id); }),
+          action('Delete', async () => { if (confirm('Delete this conversation?')) { const state = await window.neo.deleteConversation(session.id); if (activeSessionId === session.id) showConversation(state); await refreshHistory(); } })
+        );
+        row.append(open, actions); historyList.appendChild(row);
+      }
+      if (!sessions.length) { const empty = document.createElement('div'); empty.className = 'history-meta'; empty.textContent = 'No saved conversations yet.'; historyList.appendChild(empty); }
+    }
+
+    historyBtn.addEventListener('click', async (event) => { event.stopPropagation(); const visible = !historyPanel.classList.contains('visible'); historyPanel.classList.toggle('visible', visible); historyBtn.setAttribute('aria-expanded', String(visible)); if (visible) await refreshHistory(); });
+    historyPanel.addEventListener('click', event => event.stopPropagation());
+    document.addEventListener('click', () => { historyPanel.classList.remove('visible'); historyBtn.setAttribute('aria-expanded', 'false'); });
+    document.getElementById('history-new').addEventListener('click', async () => { showConversation(await window.neo.newConversation()); await refreshHistory(); historyPanel.classList.remove('visible'); historyBtn.setAttribute('aria-expanded', 'false'); input.focus(); });
+    const updateMemoryMode = async () => { await window.neo.setMemoryMode(memoryEnabledToggle.checked, privateSessionToggle.checked); showConversation({ sessionId: null, messages: [] }); await refreshHistory(); };
+    memoryEnabledToggle.addEventListener('change', updateMemoryMode);
+    privateSessionToggle.addEventListener('change', updateMemoryMode);
+    document.getElementById('history-clear').addEventListener('click', async () => { if (confirm('Delete all saved Neo conversations?')) { showConversation(await window.neo.clearAllConversations()); await refreshHistory(); } });
 
     let isConfigured = false;
     let firstMessage = true;
 
-    // Load existing settings
-    window.clicky.getSettings().then((settings) => {
-      console.log('Settings loaded:', JSON.stringify(settings));
-
-      if (settings.anthropicApiKey) keyAnthropicInput.value = settings.anthropicApiKey;
-      if (settings.openaiApiKey) keyOpenaiInput.value = settings.openaiApiKey;
-      if (settings.openrouterApiKey) keyOpenrouterInput.value = settings.openrouterApiKey;
-      if (settings.assemblyaiApiKey) keyAssemblyaiInput.value = settings.assemblyaiApiKey;
-      if (settings.elevenlabsApiKey) keyElevenlabsInput.value = settings.elevenlabsApiKey;
-
-      // Set provider + model
-      setupProvider.value = settings.aiProvider || 'anthropic';
-      updateProviderUI();
-      if (settings.aiProvider === 'openai' && settings.openaiModel) {
-        setupModel.value = settings.openaiModel;
-      } else if (settings.aiProvider === 'openrouter' && settings.openrouterModel) {
-        setupModel.value = settings.openrouterModel;
-      } else if (settings.claudeModel) {
-        setupModel.value = settings.claudeModel;
+    // Keys come from project .env only — no setup UI
+    window.neo.getSettings().then((settings) => {
+      // Redacted keys: non-empty "••••" means configured
+      const hasKey = (v) => !!(v && String(v).trim() && String(v).trim() !== '');
+      isConfigured = hasKey(settings.nvidiaNimApiKey) || hasKey(settings.groqApiKey);
+      statusDot.className = isConfigured ? 'status connected' : 'status';
+      memoryEnabledToggle.checked = settings.memoryEnabled !== false;
+      privateSessionToggle.checked = settings.privateSession === true;
+      document.querySelector('#titlebar .title').textContent = 'Neo';
+      if (!isConfigured && welcome) {
+        const tip = document.createElement('p');
+        tip.style.cssText = 'margin-top:10px;font-size:11px;color:var(--text-tertiary);line-height:1.45';
+        tip.innerHTML = 'Add <code>NVIDIA_NIM_API_KEY</code> and/or <code>GROQ_API_KEY</code> to the project <b>.env</b> file, then restart Neo.';
+        welcome.appendChild(tip);
       }
-
-      // Check if we have the required key for the chosen provider
-      const hasKey = settings.anthropicApiKey || settings.openaiApiKey || settings.openrouterApiKey;
-      if (hasKey) {
-        setConfigured(true);
-      } else {
-        setup.classList.remove('hidden');
-      }
+      input.focus();
     }).catch((err) => {
       console.error('Failed to load settings:', err);
-      setup.classList.remove('hidden');
     });
 
-    // Toggle setup panel
-    toggleSetupBtn.addEventListener('click', () => {
-      setup.classList.toggle('hidden');
-    });
-
-    function setConfigured(configured) {
-      isConfigured = configured;
-      statusDot.className = configured ? 'status connected' : 'status';
-
-      // Update titlebar to show active provider
-      const providerLabels = { anthropic: 'Claude', openai: 'OpenAI', openrouter: 'OpenRouter' };
-      const providerLabel = providerLabels[setupProvider.value] || setupProvider.value;
-      document.querySelector('#titlebar .title').textContent = 'Clicky · ' + providerLabel;
-
-      if (configured) {
-        setup.classList.add('hidden');
-        input.focus();
-      } else {
-        setup.classList.remove('hidden');
-      }
+    // Circle-explain results from the configured hold key (Alt by default)
+    if (window.neo && window.neo.onCircleExplain) {
+      window.neo.onCircleExplain(({ answer }) => {
+        if (welcome) welcome.style.display = 'none';
+        addMessage(answer || '(no explanation)', 'assistant');
+      });
     }
-
-    // Save keys
-    saveKeysBtn.addEventListener('click', () => {
-      const provider = setupProvider.value;
-      window.clicky.setSetting('aiProvider', provider);
-
-      // Save model based on provider
-      if (provider === 'openai') {
-        window.clicky.setSetting('openaiModel', setupModel.value);
-      } else if (provider === 'openrouter') {
-        window.clicky.setSetting('openrouterModel', setupModel.value);
-      } else {
-        window.clicky.setSetting('claudeModel', setupModel.value);
-      }
-
-      // Validate required key
-      const anthropicKey = keyAnthropicInput.value.trim();
-      const openaiKey = keyOpenaiInput.value.trim();
-      const openrouterKey = keyOpenrouterInput.value.trim();
-      const keyMap = { anthropic: anthropicKey, openai: openaiKey, openrouter: openrouterKey };
-      const inputMap = { anthropic: keyAnthropicInput, openai: keyOpenaiInput, openrouter: keyOpenrouterInput };
-      const requiredKey = keyMap[provider];
-      const requiredInput = inputMap[provider];
-
-      if (!requiredKey) {
-        requiredInput.classList.add('error');
-        requiredInput.addEventListener('input', () => requiredInput.classList.remove('error'), { once: true });
-        return;
-      }
-
-      if (anthropicKey) window.clicky.setSetting('anthropicApiKey', anthropicKey);
-      if (openrouterKey) window.clicky.setSetting('openrouterApiKey', openrouterKey);
-
-      if (openaiKey) {
-        window.clicky.setSetting('openaiApiKey', openaiKey);
-        // Auto-set OpenAI as transcription + TTS provider if no other keys
-        if (!keyAssemblyaiInput.value.trim()) {
-          window.clicky.setSetting('transcriptionProvider', 'openai');
-        }
-        if (!keyElevenlabsInput.value.trim()) {
-          window.clicky.setSetting('ttsProvider', 'openai');
-        }
-      }
-
-      const assemblyaiKey = keyAssemblyaiInput.value.trim();
-      if (assemblyaiKey) {
-        window.clicky.setSetting('assemblyaiApiKey', assemblyaiKey);
-        window.clicky.setSetting('transcriptionProvider', 'assemblyai');
-      }
-
-      const elevenlabsKey = keyElevenlabsInput.value.trim();
-      if (elevenlabsKey) {
-        window.clicky.setSetting('elevenlabsApiKey', elevenlabsKey);
-        window.clicky.setSetting('ttsProvider', 'elevenlabs');
-      }
-
-      savedMsg.classList.add('visible');
-      setTimeout(() => savedMsg.classList.remove('visible'), 2000);
-      setConfigured(true);
-    });
 
     function addMessage(text, role) {
       if (firstMessage) {
-        welcome.remove();
+        welcome?.remove();
         firstMessage = false;
       }
       const div = document.createElement('div');
       div.className = 'msg ' + role;
-      if (role === 'assistant' && typeof marked !== 'undefined') {
-        try {
-          div.innerHTML = marked.parse(text, { breaks: true });
-        } catch (e) {
-          div.textContent = text;
-        }
-      } else {
-        div.textContent = text;
-      }
+      div.textContent = String(text);
       messages.appendChild(div);
       messages.scrollTop = messages.scrollHeight;
       return div;
@@ -1158,7 +959,7 @@
 
     function addLoading() {
       if (firstMessage) {
-        welcome.remove();
+        welcome?.remove();
         firstMessage = false;
       }
       const div = document.createElement('div');
@@ -1180,7 +981,7 @@
       addLoading();
 
       try {
-        const response = await window.clicky.sendQuery(text);
+        const response = await window.neo.sendQuery(text);
         document.getElementById('loading-msg')?.remove();
         const displayText = response.replace(/\[POINT:[^\]]+\]/g, '').trim();
         addMessage(displayText || '(no response)', 'assistant');
@@ -1201,11 +1002,11 @@
       }
     });
 
-    // ── Pin (always on top) toggle ──
+    // -- Pin (always on top) toggle --
     const pinBtn = document.getElementById('pin-btn');
     let isPinned = false;
 
-    window.clicky.getSettings().then((s) => {
+    window.neo.getSettings().then((s) => {
       isPinned = !!s.alwaysOnTop;
       pinBtn.style.color = isPinned ? 'var(--accent)' : '';
       pinBtn.title = isPinned ? 'Unpin from top' : 'Pin on top';
@@ -1213,148 +1014,368 @@
 
     pinBtn.addEventListener('click', () => {
       isPinned = !isPinned;
-      window.clicky.setSetting('alwaysOnTop', isPinned);
+      window.neo.setSetting('alwaysOnTop', isPinned);
       pinBtn.style.color = isPinned ? 'var(--accent)' : '';
       pinBtn.title = isPinned ? 'Unpin from top' : 'Pin on top';
     });
 
-    // ── Status bar ──
+    // -- Status bar --
     const statusBar = document.getElementById('status-bar');
     const statusText = document.getElementById('status-text');
+    const levelMeter = document.getElementById('level-meter');
+    const levelFill = document.getElementById('level-fill');
+    const waveCanvas = document.getElementById('wave-canvas');
+    const waveCtx = waveCanvas ? waveCanvas.getContext('2d') : null;
 
     function showStatus(text, state) {
-      statusBar.className = 'status-bar ' + state;
+      statusBar.className = 'status-bar ' + (state || 'thinking');
       statusText.textContent = text;
+      if (state === 'recording') {
+        levelMeter.classList.remove('hidden');
+      } else {
+        levelMeter.classList.add('hidden');
+      }
     }
 
     function hideStatus() {
       statusBar.className = 'status-bar hidden';
+      levelMeter.classList.add('hidden');
+      if (levelFill) levelFill.style.width = '0%';
+      if (waveCtx && waveCanvas) {
+        waveCtx.clearRect(0, 0, waveCanvas.width, waveCanvas.height);
+      }
     }
 
-    // Stage events from companion pipeline drive status bar text
-    if (window.clicky.onStage) {
-      window.clicky.onStage(({ stage, label }) => {
+    // Stage events from companion / audio pipeline
+    if (window.neo.onStage) {
+      window.neo.onStage(({ stage, label }) => {
         if (stage === 'done') {
-          hideStatus();
+          if (!statusBar.className.includes('error')) hideStatus();
+        } else if (stage === 'recording') {
+          showStatus(label || 'Listening…', 'recording');
         } else if (stage === 'speaking') {
-          showStatus(label, 'speaking');
+          showStatus(label || 'Speaking…', 'speaking');
+        } else if (stage === 'acting') {
+          showStatus(label || 'Clicking…', 'speaking');
+        } else if (stage === 'thinking' || stage === 'capturing' || stage === 'querying' || stage === 'refining' || stage === 'transcribing') {
+          showStatus(label || stage, 'thinking');
+        } else if (stage === 'error') {
+          showStatus(label || 'Error', 'error');
+          setTimeout(() => {
+            if (statusBar.className.includes('error')) hideStatus();
+          }, 5000);
         } else {
-          showStatus(label, 'thinking');
+          showStatus(label || stage, 'thinking');
         }
       });
     }
 
-    // ── Push-to-talk mic recording ──
+    // -- Push-to-talk mic recording --
     const micBtn = document.getElementById('mic-btn');
     let mediaRecorder = null;
     let audioChunks = [];
     let isRecording = false;
+    let activeStream = null;
+    let levelRaf = null;
+    let levelAudioCtx = null;
+    let recordStartedAt = 0;
+    let peakRms = 0;
+
+    function stopLevelMeter() {
+      if (levelRaf) {
+        cancelAnimationFrame(levelRaf);
+        levelRaf = null;
+      }
+      if (levelAudioCtx) {
+        try { levelAudioCtx.close(); } catch (_) {}
+        levelAudioCtx = null;
+      }
+      if (levelFill) levelFill.style.width = '0%';
+      levelMeter.classList.add('hidden');
+      if (waveCtx && waveCanvas) {
+        waveCtx.clearRect(0, 0, waveCanvas.width, waveCanvas.height);
+      }
+    }
+
+    /**
+     * Real-time frequency waveform from Web Audio AnalyserNode.
+     * Sends { rms, bands } so companion cursor mirrors actual speech energy.
+     */
+    function startLevelMeter(stream) {
+      stopLevelMeter();
+      try {
+        levelAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const source = levelAudioCtx.createMediaStreamSource(stream);
+        const analyser = levelAudioCtx.createAnalyser();
+        analyser.fftSize = 1024;
+        analyser.smoothingTimeConstant = 0.72;
+        analyser.minDecibels = -90;
+        analyser.maxDecibels = -20;
+        source.connect(analyser);
+
+        const timeData = new Uint8Array(analyser.fftSize);
+        const freqData = new Uint8Array(analyser.frequencyBinCount);
+        const BAND_COUNT = 24;
+        peakRms = 0;
+        levelMeter.classList.remove('hidden');
+
+        // Soft peak-hold for natural look
+        const peakHold = new Float32Array(BAND_COUNT);
+
+        const tick = () => {
+          analyser.getByteTimeDomainData(timeData);
+          analyser.getByteFrequencyData(freqData);
+
+          let sum = 0;
+          for (let i = 0; i < timeData.length; i++) {
+            const v = (timeData[i] - 128) / 128;
+            sum += v * v;
+          }
+          const rms = Math.sqrt(sum / timeData.length);
+          peakRms = Math.max(peakRms, rms);
+
+          // Log-spaced frequency bands (speech-focused ~80Hz–4kHz emphasis)
+          const bands = [];
+          const n = freqData.length;
+          for (let b = 0; b < BAND_COUNT; b++) {
+            const t0 = b / BAND_COUNT;
+            const t1 = (b + 1) / BAND_COUNT;
+            // exponential bin mapping
+            const i0 = Math.floor(Math.pow(t0, 1.55) * (n - 1));
+            const i1 = Math.max(i0 + 1, Math.floor(Math.pow(t1, 1.55) * (n - 1)));
+            let acc = 0;
+            let c = 0;
+            for (let i = i0; i < i1 && i < n; i++) {
+              acc += freqData[i];
+              c++;
+            }
+            let v = (c ? acc / c : 0) / 255;
+            // noise gate + mild compression
+            v = Math.max(0, v - 0.04);
+            v = Math.pow(Math.min(1, v * 1.35), 0.85);
+            peakHold[b] = Math.max(v, peakHold[b] * 0.86);
+            bands.push(Math.max(v, peakHold[b] * 0.65));
+          }
+
+          // Draw spectrum bars on canvas
+          if (waveCtx && waveCanvas) {
+            const W = waveCanvas.width;
+            const H = waveCanvas.height;
+            waveCtx.clearRect(0, 0, W, H);
+            const gap = 2;
+            const barW = (W - gap * (BAND_COUNT - 1)) / BAND_COUNT;
+            for (let b = 0; b < BAND_COUNT; b++) {
+              const h = Math.max(2, bands[b] * (H - 4));
+              const x = b * (barW + gap);
+              const y = H - h;
+              const g = waveCtx.createLinearGradient(0, y, 0, H);
+              if (rms > 0.05) {
+                g.addColorStop(0, '#93c5fd');
+                g.addColorStop(1, '#2563eb');
+              } else if (rms > 0.02) {
+                g.addColorStop(0, '#fcd34d');
+                g.addColorStop(1, '#f59e0b');
+              } else {
+                g.addColorStop(0, '#fca5a5');
+                g.addColorStop(1, '#ef4444');
+              }
+              waveCtx.fillStyle = g;
+              waveCtx.beginPath();
+              const r = Math.min(3, barW / 2);
+              roundRect(waveCtx, x, y, barW, h, r);
+              waveCtx.fill();
+            }
+          }
+
+          // 8 bands for companion cursor (downsample)
+          const buddyBands = [];
+          for (let i = 0; i < 8; i++) {
+            const i0 = Math.floor((i / 8) * BAND_COUNT);
+            const i1 = Math.floor(((i + 1) / 8) * BAND_COUNT);
+            let a = 0;
+            for (let j = i0; j < i1; j++) a += bands[j];
+            buddyBands.push(a / Math.max(1, i1 - i0));
+          }
+
+          if (window.neo.sendAudioLevel) {
+            window.neo.sendAudioLevel({ rms: rms, bands: buddyBands });
+          }
+          levelRaf = requestAnimationFrame(tick);
+        };
+        tick();
+      } catch (err) {
+        console.warn('Level meter failed:', err);
+      }
+    }
+
+    function roundRect(ctx, x, y, w, h, r) {
+      const rr = Math.min(r, w / 2, h / 2);
+      ctx.moveTo(x + rr, y);
+      ctx.arcTo(x + w, y, x + w, y + h, rr);
+      ctx.arcTo(x + w, y + h, x, y + h, rr);
+      ctx.arcTo(x, y + h, x, y, rr);
+      ctx.arcTo(x, y, x + w, y, rr);
+      ctx.closePath();
+    }
 
     async function startRecording() {
+      if (isRecording) return;
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
-          audio: { channelCount: 1, sampleRate: 16000 }
+          audio: {
+            channelCount: 1,
+            echoCancellation: true,
+            noiseSuppression: true,
+          },
         });
+        activeStream = stream;
 
         audioChunks = [];
-        mediaRecorder = new MediaRecorder(stream, {
-          mimeType: MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-            ? 'audio/webm;codecs=opus'
-            : 'audio/webm'
-        });
+        const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+          ? 'audio/webm;codecs=opus'
+          : MediaRecorder.isTypeSupported('audio/webm')
+            ? 'audio/webm'
+            : '';
+
+        mediaRecorder = mime
+          ? new MediaRecorder(stream, { mimeType: mime })
+          : new MediaRecorder(stream);
 
         mediaRecorder.ondataavailable = (e) => {
-          if (e.data.size > 0) audioChunks.push(e.data);
+          if (e.data && e.data.size > 0) audioChunks.push(e.data);
         };
 
         mediaRecorder.onstop = async () => {
-          // Stop all tracks to release mic
-          stream.getTracks().forEach(t => t.stop());
+          stopLevelMeter();
+          stream.getTracks().forEach((t) => t.stop());
+          activeStream = null;
 
-          if (audioChunks.length === 0) return;
-
-          const blob = new Blob(audioChunks, { type: 'audio/webm' });
-          const webmBuffer = await blob.arrayBuffer();
-
-          // Decode webm/opus → raw PCM at 16 kHz mono Int16, so the
-          // main process can write a WAV file for whisper.cpp without
-          // shipping ffmpeg. Same buffer also works for OpenAI Whisper API.
-          // Main assumes raw 16-bit PCM, so if decode fails we must surface
-          // the error — sending webm would produce garbled audio.
-          let arrayBuffer;
-          try {
-            const audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
-            const decoded = await audioCtx.decodeAudioData(webmBuffer.slice(0));
-            const floatPCM = decoded.getChannelData(0);
-            const int16PCM = new Int16Array(floatPCM.length);
-            for (let i = 0; i < floatPCM.length; i++) {
-              const s = Math.max(-1, Math.min(1, floatPCM[i]));
-              int16PCM[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
-            }
-            arrayBuffer = int16PCM.buffer;
-            audioCtx.close();
-          } catch (decodeErr) {
-            console.error('PCM decode failed:', decodeErr);
-            addMessage('Voice error: could not decode audio (' + (decodeErr.message || decodeErr) + ')', 'system');
-            hideStatus();
+          const durationMs = Date.now() - recordStartedAt;
+          if (audioChunks.length === 0) {
+            addMessage('Voice error: no audio captured from microphone.', 'system');
+            showStatus('No audio captured', 'error');
             micBtn.className = 'mic-btn';
-            micBtn.title = 'Push to talk (or Ctrl+Shift+Space)';
             return;
           }
 
-          // Show processing state
-          micBtn.className = 'mic-btn processing';
-          micBtn.title = 'Transcribing...';
-          showStatus('Transcribing your voice...', 'thinking');
+          const blob = new Blob(audioChunks, { type: mediaRecorder.mimeType || 'audio/webm' });
+          const webmBuffer = await blob.arrayBuffer();
 
-          addMessage('(voice message)', 'user');
+          let arrayBuffer;
+          let sourceSampleRate = null;
+          let sourceChannelCount = null;
+          let rms = peakRms;
+          try {
+            const audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
+            const decoded = await audioCtx.decodeAudioData(webmBuffer.slice(0));
+            sourceSampleRate = decoded.sampleRate;
+            sourceChannelCount = decoded.numberOfChannels;
+            // Resample-ish: use first channel; AudioContext may already be 16k
+            const floatPCM = decoded.getChannelData(0);
+            const int16PCM = new Int16Array(floatPCM.length);
+            let sum = 0;
+            for (let i = 0; i < floatPCM.length; i++) {
+              const s = Math.max(-1, Math.min(1, floatPCM[i]));
+              int16PCM[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+              sum += s * s;
+            }
+            rms = Math.sqrt(sum / floatPCM.length);
+            arrayBuffer = int16PCM.buffer;
+            await audioCtx.close();
+          } catch (decodeErr) {
+            console.error('PCM decode failed:', decodeErr);
+            addMessage('Voice error: could not decode audio (' + (decodeErr.message || decodeErr) + ')', 'system');
+            showStatus('Could not decode mic audio', 'error');
+            micBtn.className = 'mic-btn';
+            return;
+          }
+
+          micBtn.className = 'mic-btn processing';
+          micBtn.title = 'Transcribing…';
+          showStatus('Transcribing your voice…', 'thinking');
+
+          addMessage('(listening…)', 'user');
           addLoading();
 
           try {
-            const result = await window.clicky.sendAudioRecording(arrayBuffer);
+            const result = await window.neo.sendAudioRecording(arrayBuffer, {
+              rms: rms,
+              durationMs: durationMs,
+              sourceSampleRate: sourceSampleRate,
+              sourceChannelCount: sourceChannelCount,
+            });
 
             document.getElementById('loading-msg')?.remove();
 
             if (result.error) {
-              addMessage('Voice error: ' + result.error, 'system');
-              hideStatus();
-            } else {
-              // Replace the "(voice message)" with actual transcript
               const userMsgs = messages.querySelectorAll('.msg.user');
               const lastUser = userMsgs[userMsgs.length - 1];
-              if (lastUser && lastUser.textContent === '(voice message)') {
-                lastUser.textContent = result.transcript;
+              if (lastUser && (lastUser.textContent === '(listening…)' || lastUser.textContent === '(voice message)')) {
+                lastUser.textContent = '(no transcript)';
+              }
+              addMessage('Voice error: ' + result.error, 'system');
+              showStatus(result.error, 'error');
+            } else {
+              const userMsgs = messages.querySelectorAll('.msg.user');
+              const lastUser = userMsgs[userMsgs.length - 1];
+              if (lastUser && (lastUser.textContent === '(listening…)' || lastUser.textContent === '(voice message)')) {
+                lastUser.textContent = result.transcript || '(empty transcript)';
               }
 
               if (result.response) {
                 const displayText = result.response.replace(/\[POINT:[^\]]+\]/g, '').trim();
                 addMessage(displayText || '(no response)', 'assistant');
+              } else {
+                addMessage('(no response from AI)', 'system');
               }
             }
           } catch (err) {
             document.getElementById('loading-msg')?.remove();
             addMessage('Voice error: ' + (err.message || err), 'system');
+            showStatus(String(err.message || err), 'error');
           }
 
-          hideStatus();
           micBtn.className = 'mic-btn';
-          micBtn.title = 'Push to talk (or Ctrl+Shift+Space)';
+          micBtn.title = 'Push to talk — click, or hotkey (toggle)';
+          // Status hide is driven by companion stage "done" after TTS
+          setTimeout(() => {
+            if (!statusBar.className.includes('speaking') && !statusBar.className.includes('error')) {
+              hideStatus();
+            }
+          }, 800);
         };
 
-        mediaRecorder.start(250); // collect chunks every 250ms
+        mediaRecorder.start(200);
         isRecording = true;
+        recordStartedAt = Date.now();
+        startLevelMeter(stream);
         micBtn.className = 'mic-btn recording';
-        micBtn.title = 'Recording... click to stop';
-        showStatus('Listening...', 'recording');
+        micBtn.title = 'Recording — click or hotkey again to stop';
+        showStatus('Listening… speak now, then click mic / hotkey to stop', 'recording');
 
+        if (window.neo.ackRecording) {
+          window.neo.ackRecording(true);
+        }
       } catch (err) {
-        addMessage('Mic error: ' + (err.message || err), 'system');
+        const msg = err && err.message ? err.message : String(err);
+        console.error('Mic start failed:', err);
+        addMessage(
+          'Mic error: ' + msg +
+          ' — allow microphone access for Neo in Windows Settings → Privacy → Microphone.',
+          'system'
+        );
+        showStatus('Mic permission denied', 'error');
+        isRecording = false;
+        micBtn.className = 'mic-btn';
+        if (window.neo.ackRecording) {
+          window.neo.ackRecording(false, msg);
+        }
       }
     }
 
     function stopRecording() {
       if (mediaRecorder && mediaRecorder.state !== 'inactive') {
-        mediaRecorder.stop();
+        try { mediaRecorder.stop(); } catch (_) {}
       }
       isRecording = false;
     }
@@ -1368,8 +1389,8 @@
       }
     });
 
-    // Global hotkey (Ctrl+Alt+Space) triggers from main process
-    window.clicky.onRecordingChanged((recording) => {
+    // Global hotkey (toggle) from main process
+    window.neo.onRecordingChanged((recording) => {
       if (recording && !isRecording) {
         startRecording();
       } else if (!recording && isRecording) {
@@ -1377,97 +1398,55 @@
       }
     });
 
-    // TTS 3-state toggle: off → windows → openai cloud → off
+    // TTS: Local Windows SAPI — toggle on/off
     const ttsToggle = document.getElementById('tts-toggle');
     const ttsIcon = document.getElementById('tts-icon');
     const ttsLabel = document.getElementById('tts-label');
-    // States: 'off', 'local', 'openai'
-    let ttsState = 'off';
+    // States: 'off' | 'local'
+    let ttsState = 'local';
 
-    // Load saved TTS state
-    window.clicky.getSettings().then((s) => {
-      if (s.ttsEnabled && s.ttsProvider === 'openai') {
-        ttsState = 'openai';
-      } else if (s.ttsEnabled) {
-        ttsState = 'local';
-      } else {
-        ttsState = 'off';
-      }
+    window.neo.getSettings().then((s) => {
+      if (!s.ttsEnabled) ttsState = 'off';
+      else ttsState = 'local';
       updateTTSUI();
     });
 
     const ttsIconPaths = {
       off: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>',
-      local: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 010 7.07"/>',
-      openai: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 010 7.07"/><path d="M19.07 4.93a10 10 0 010 14.14"/>',
+      local: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 010 7.07"/><path d="M19.07 4.93a10 10 0 010 14.14"/>',
     };
 
     function updateTTSUI() {
-      ttsIcon.innerHTML = ttsIconPaths[ttsState];
-      ttsToggle.className = 'tts-btn' + (ttsState === 'local' ? ' active-local' : ttsState === 'openai' ? ' active-cloud' : '');
+      ttsIcon.innerHTML = ttsIconPaths[ttsState] || ttsIconPaths.local;
+      ttsToggle.className = 'tts-btn' + (ttsState === 'local' ? ' active-local' : '');
 
       if (ttsState === 'off') {
         ttsLabel.textContent = '';
-        ttsToggle.title = 'Voice off — click for Windows voice';
-      } else if (ttsState === 'local') {
-        ttsLabel.textContent = 'WIN';
-        ttsToggle.title = 'Windows voice — click for OpenAI voice';
+        ttsToggle.title = 'Neo voice is off — click to enable local speech';
       } else {
-        ttsLabel.textContent = 'AI';
-        ttsToggle.title = 'OpenAI voice — click to turn off';
+        ttsLabel.textContent = 'NEO VOICE';
+        ttsToggle.title = 'Neo voice — click to mute';
       }
     }
 
     ttsToggle.addEventListener('click', () => {
       if (ttsState === 'off') {
         ttsState = 'local';
-        window.clicky.setSetting('ttsEnabled', true);
-        window.clicky.setSetting('ttsProvider', 'local');
-      } else if (ttsState === 'local') {
-        ttsState = 'openai';
-        window.clicky.setSetting('ttsEnabled', true);
-        window.clicky.setSetting('ttsProvider', 'openai');
+        window.neo.setSetting('ttsEnabled', true);
+        window.neo.setSetting('ttsProvider', 'local');
       } else {
         ttsState = 'off';
-        window.clicky.setSetting('ttsEnabled', false);
+        window.neo.setSetting('ttsEnabled', false);
       }
       updateTTSUI();
     });
 
     // Window controls
     document.getElementById('btn-minimize').addEventListener('click', () => {
-      window.clicky.minimizeWindow();
+      window.neo.minimizeWindow();
     });
     document.getElementById('btn-close').addEventListener('click', () => {
-      window.clicky.closeWindow();
-    });
-
-    // Help menu
-    const helpBtn = document.getElementById('help-btn');
-    const helpMenu = document.getElementById('help-menu');
-
-    helpBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      helpMenu.classList.toggle('visible');
-    });
-
-    document.addEventListener('click', () => {
-      helpMenu.classList.remove('visible');
-    });
-
-    helpMenu.addEventListener('click', (e) => {
-      e.stopPropagation();
-    });
-
-    // Open all data-href links in default browser
-    document.querySelectorAll('[data-href]').forEach((el) => {
-      el.addEventListener('click', (e) => {
-        e.preventDefault();
-        const url = el.getAttribute('data-href');
-        if (url) window.clicky.openExternal(url);
-        helpMenu.classList.remove('visible');
-      });
-    });
-  </script>
+      window.neo.closeWindow();
+    });</script>
 </body>
 </html>

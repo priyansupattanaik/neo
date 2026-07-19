@@ -5,6 +5,7 @@ import * as path from "path";
 import * as os from "os";
 
 /**
+ * UNUSED by createTTSProvider (Cartesia-only). Kept for optional re-enable.
  * ElevenLabs TTS — matches macOS version's ElevenLabsTTSClient.
  * Uses eleven_flash_v2_5 for low-latency streaming.
  */
@@ -50,7 +51,7 @@ export class ElevenLabsTTS implements TTSProvider {
     const audioBuffer = Buffer.from(await response.arrayBuffer());
 
     // Write to temp file and play via PowerShell
-    const tmpFile = path.join(os.tmpdir(), `clicky-tts-${Date.now()}.mp3`);
+    const tmpFile = path.join(os.tmpdir(), `neo-tts-${Date.now()}.mp3`);
     fs.writeFileSync(tmpFile, audioBuffer);
 
     return new Promise((resolve, reject) => {

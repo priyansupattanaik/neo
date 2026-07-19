@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Neo Cursor</title>
+  <style>
+    /* Zero chrome — only a triangle, never a pad / scrollbar / wave strip */
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden !important;
+      background: transparent !important;
+      user-select: none;
+      pointer-events: none;
+    }
+    /* Kill any scrollbars Electron/Chromium might paint */
+    ::-webkit-scrollbar { width: 0 !important; height: 0 !important; display: none !important; }
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      overflow: hidden !important;
+      scrollbar-width: none;
+    }
+    #root {
+      width: 100%;
+      height: 100%;
+      background: transparent !important;
+      display: flex;
+      align-items: flex-start;
+      justify-content: flex-start;
+    }
+    /* The supplied Neo forward cursor, with room for its soft glow. */
+    #tri {
+      width: 30px;
+      height: 30px;
+      display: block;
+      flex-shrink: 0;
+      overflow: visible !important;
+      transform-origin: 45% 50%;
+      animation: neoBreathe 2.8s ease-in-out infinite;
+    }
+    @keyframes neoBreathe {
+      0%, 100% { transform: translateY(0) scale(0.96); opacity: 0.88; }
+      50% { transform: translateY(-0.6px) scale(1.03); opacity: 1; }
+    }
+    @keyframes neoThink {
+      0%, 100% { transform: scale(0.94); }
+      50% { transform: scale(1.08); }
+    }
+    @keyframes neoListen {
+      0%, 100% { transform: translateY(0) scale(0.95); }
+      50% { transform: translateY(-1px) scale(1.06); }
+    }
+    body.thinking #tri {
+      animation: neoThink 1.05s ease-in-out infinite;
+    }
+    body.listening #tri,
+    body.speaking #tri {
+      animation: neoListen 1.25s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body class="idle">
+  <div id="root">
+    <svg id="tri" viewBox="-18 -18 156 156" width="30" height="30" aria-hidden="true">
+      <defs>
+        <linearGradient id="neo-accent" x1="28" y1="16" x2="108" y2="91" gradientUnits="userSpaceOnUse"><stop stop-color="#60B5FF"/><stop offset="1" stop-color="#2F9EFF"/></linearGradient>
+        <linearGradient id="neo-blue" x1="24" y1="12" x2="69" y2="108" gradientUnits="userSpaceOnUse"><stop stop-color="#2E80FF"/><stop offset="1" stop-color="#1559E8"/></linearGradient>
+        <filter id="neoGlow" x="-35%" y="-35%" width="170%" height="170%" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="0" stdDeviation="7" flood-color="#2563EB" flood-opacity=".34"/><feDropShadow dx="0" dy="1" stdDeviation="2" flood-color="#60B5FF" flood-opacity=".3"/></filter>
+      </defs>
+      <g filter="url(#neoGlow)">
+        <path d="M28 12c-5.8-3.4-12.6 1.7-10.8 8.2l23 84.1c1.8 6.7 10.2 8.8 15 3.8l58.1-40.9c6.3-4.4 6.1-10.8-.4-15L28 12Z" fill="url(#neo-accent)"/>
+        <path d="M28 12c-5.8-3.4-12.6 1.7-10.8 8.2l23 84.1c1.8 6.7 10.2 8.8 15 3.8l34.1-40.5c4.4-5.2 3.6-11.8-1.8-15.9L28 12Z" fill="url(#neo-blue)"/>
+        <path d="m45.8 25.4 42.3 31.9c2.4 1.8 3.3 4.1 2.8 6.6 1.8-4.7.2-9.1-4.4-12.6L45.8 25.4Z" fill="#8CCBFF" fill-opacity=".72"/>
+      </g>
+    </svg>
+  </div>
+  <script>
+    let locked = null;
+    let lockTimer = null;
+
+    function setState(state, opts) {
+      const next = state || 'idle';
+      if (opts && opts.lockMs) {
+        locked = next;
+        if (lockTimer) clearTimeout(lockTimer);
+        lockTimer = setTimeout(() => { locked = null; }, opts.lockMs);
+      } else if (locked && next !== locked && next !== 'idle' && next !== 'speaking') {
+        if (locked === 'listening' && next === 'thinking') return;
+      }
+      if (locked && next === 'thinking' && locked === 'speaking') return;
+      document.body.className = next;
+    }
+
+    if (window.neo && window.neo.onCompanionState) {
+      window.neo.onCompanionState((state) => {
+        if (state === 'listening') setState('listening', { lockMs: 30000 });
+        else if (state === 'speaking') setState('speaking', { lockMs: 60000 });
+        else if (state === 'idle') { locked = null; setState('idle'); }
+        else setState(state);
+      });
+    }
+    if (window.neo && window.neo.onStage) {
+      window.neo.onStage(({ stage }) => {
+        if (stage === 'recording') setState('listening', { lockMs: 30000 });
+        else if (stage === 'speaking') setState('speaking', { lockMs: 60000 });
+        else if (stage === 'done') { locked = null; setState('idle'); }
+        else if (['capturing','querying','thinking','refining','acting','transcribing'].includes(stage)) {
+          setState('thinking');
+        }
+      });
+    }
+    if (window.neo && window.neo.onRecordingChanged) {
+      window.neo.onRecordingChanged((on) => {
+        if (on) setState('listening', { lockMs: 30000 });
+        else if (document.body.className === 'listening') {
+          locked = null;
+          setState('thinking');
+        }
+      });
+    }
+    // Audio levels stay in the chat window only — never a pad beside the pointer
+    console.log('[Neo cursor] forward mark ready');
+  </script>
+</body>
+</html>

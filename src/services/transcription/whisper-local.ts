@@ -10,18 +10,18 @@ import { buildWavHeader } from "./wav";
  * Local Whisper transcription — no audio leaves the device.
  * Required for HIPAA mode.
  *
- * Runs whisper.cpp's `whisper-cli.exe` as a child process against the
- * `ggml-base.bin` model. Expects raw 16-bit signed PCM mono 16 kHz audio
- * chunks (produced by the renderer via AudioContext.decodeAudioData). The
- * chunks are concatenated, wrapped in a WAV header, written to a temp file,
- * and passed to whisper-cli. The resulting `.txt` output is read and
- * returned as the final transcript.
+ * Runs whisper.cpp's whisper-cli as a child process. Expects raw 16-bit
+ * signed PCM mono 16 kHz audio. Binary + model paths are configurable:
  *
- * Binary + model layout (both downloaded separately — see docs/voice-and-tts.md):
- *   bin/Release/whisper-cli.exe (+ whisper.dll, ggml*.dll)
- *   models/ggml-base.bin
+ *   WHISPER_CLI_PATH   — full path to whisper-cli.exe
+ *   WHISPER_MODEL_PATH — full path to ggml model file
+ *   WHISPER_MODEL      — model filename under models/ (default ggml-base.bin)
+ *
+ * Default layout (see docs/voice-and-tts.md):
+ *   bin/Release/whisper-cli.exe
+ *   models/<WHISPER_MODEL>
  */
-const WHISPER_TIMEOUT_MS = 45_000;
+const WHISPER_TIMEOUT_MS = Number(process.env.WHISPER_TIMEOUT_MS) || 45_000;
 
 export class WhisperLocalProvider implements TranscriptionProvider {
   private audioChunks: Buffer[] = [];
@@ -63,22 +63,28 @@ export class WhisperLocalProvider implements TranscriptionProvider {
       ? process.resourcesPath
       : path.resolve(__dirname, "..", "..", "..");
 
-    const whisperExe = path.join(appRoot, "bin", "Release", "whisper-cli.exe");
-    const modelPath = path.join(appRoot, "models", "ggml-base.bin");
+    const modelFile =
+      process.env.WHISPER_MODEL?.trim() || "ggml-base.bin";
+    const whisperExe =
+      process.env.WHISPER_CLI_PATH?.trim() ||
+      path.join(appRoot, "bin", "Release", "whisper-cli.exe");
+    const modelPath =
+      process.env.WHISPER_MODEL_PATH?.trim() ||
+      path.join(appRoot, "models", modelFile);
 
     if (!fs.existsSync(whisperExe)) {
       throw new Error(
-        `whisper-cli.exe not found at ${whisperExe}. See docs/voice-and-tts.md for installation.`
+        `whisper-cli not found at ${whisperExe}. Set WHISPER_CLI_PATH or see docs/voice-and-tts.md.`
       );
     }
     if (!fs.existsSync(modelPath)) {
       throw new Error(
-        `Whisper model not found at ${modelPath}. See docs/voice-and-tts.md for installation.`
+        `Whisper model not found at ${modelPath}. Set WHISPER_MODEL_PATH / WHISPER_MODEL or see docs/voice-and-tts.md.`
       );
     }
 
     const stamp = Date.now() + "-" + Math.random().toString(36).slice(2, 8);
-    const wavPath = path.join(os.tmpdir(), `clicky-${stamp}.wav`);
+    const wavPath = path.join(os.tmpdir(), `neo-${stamp}.wav`);
     const outBase = wavPath.replace(/\.wav$/, "");
     const txtPath = outBase + ".txt";
 
@@ -139,4 +145,3 @@ export class WhisperLocalProvider implements TranscriptionProvider {
     });
   }
 }
-

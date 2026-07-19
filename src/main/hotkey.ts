@@ -1,45 +1,274 @@
 import { globalShortcut, ipcMain, BrowserWindow } from "electron";
 import { SettingsStore } from "./settings";
+import { setVoiceBusy } from "./key-monitor";
+import { getActiveNativeCore } from "./native-core";
+import { beginTrace, traceLog } from "./trace";
+import { neoConfig } from "../config/neo-config";
 
+/**
+ * Global push-to-talk and dictation hotkeys.
+ * Recording is a TOGGLE (Electron globalShortcut has no key-up events):
+ *   press once = start listening, press again = stop & process.
+ */
+interface NativeCaptureResult {
+  path: string;
+  deviceId?: string;
+  nativeSampleRate?: number;
+  nativeChannelCount?: number;
+  nativeFormatTag?: number;
+  nativeBitsPerSample?: number;
+  packets?: number;
+  silentPackets?: number;
+  frames?: number;
+  durationMs?: number;
+  traceId?: string;
+}
 export class HotkeyManager {
   private settings: SettingsStore;
   private isRecording = false;
+  private isDictating = false;
+  private ensureChatReady: (() => Promise<void>) | null = null;
+  private nativePollTimer: ReturnType<typeof setInterval> | null = null;
+  private nativePollBusy = false;
+  private activeTraceId: string | null = null;
+  private nativeCaptureHandler: ((wavPath: string, dictation: boolean, metadata: NativeCaptureResult) => Promise<{ error?: string }>) | null = null;
 
   constructor(settings: SettingsStore) {
     this.settings = settings;
   }
 
-  register(): void {
-    const hotkey = this.settings.get("pushToTalkHotkey", "Ctrl+Alt");
-
-    // Register push-to-talk activation
-    globalShortcut.register(`${hotkey}+Space`, () => {
-      this.toggleRecording();
-    });
-
-    // IPC listeners for renderer
-    ipcMain.handle("hotkey:isRecording", () => this.isRecording);
+  /**
+   * Called from main so PTT can reopen the chat window (mic capture lives there).
+   */
+  setEnsureChatReady(fn: () => Promise<void>): void {
+    this.ensureChatReady = fn;
+  }
+  setNativeCaptureHandler(handler: (wavPath: string, dictation: boolean, metadata: NativeCaptureResult) => Promise<{ error?: string }>): void {
+    this.nativeCaptureHandler = handler;
   }
 
-  private toggleRecording(): void {
-    this.isRecording = !this.isRecording;
 
-    // Notify all renderer windows
-    BrowserWindow.getAllWindows().forEach((win) => {
-      win.webContents.send(
-        "hotkey:recording-changed",
-        this.isRecording
-      );
+  register(): void {
+    const hotkey = this.settings.get("pushToTalkHotkey", "Ctrl+Shift");
+    const dictationHotkey = this.settings.get("dictationHotkey", "Ctrl+Alt+D");
+    const pttCombo = `${hotkey}+Space`;
+
+    void this.registerNativeOrCompatibility(pttCombo, dictationHotkey);
+
+    ipcMain.handle("hotkey:isRecording", () => this.isRecording);
+
+    // Renderer reports mic start failure so we don't stay stuck "recording".
+    ipcMain.handle("hotkey:recording-ack", (_event, ok: boolean, detail?: string) => {
+      if (!ok && this.isRecording) {
+        console.warn("[Neo] Mic start failed in renderer:", detail || "unknown");
+        this.isRecording = false;
+        setVoiceBusy(false);
+        this.broadcastRecording(false);
+      }
     });
 
-    if (this.isRecording) {
-      console.log("Push-to-talk: recording started");
-    } else {
-      console.log("Push-to-talk: recording stopped");
+    // Allow chat UI to force-stop if user cancels.
+    ipcMain.handle("hotkey:force-stop-recording", () => {
+      if (this.isRecording) {
+        this.isRecording = false;
+        setVoiceBusy(false);
+        this.broadcastRecording(false);
+      }
+    });
+  }
+
+  private async registerNativeOrCompatibility(pttCombo: string, dictationCombo: string): Promise<void> {
+    const native = getActiveNativeCore();
+    if (native) {
+      for (let attempt = 0; attempt < 10; attempt++) {
+        try {
+          const response = await native.request("register_hotkeys", { hotkeys: [
+            { id: "push_to_talk", keys: parseHotkeyKeys(pttCombo) },
+            { id: "dictation", keys: parseHotkeyKeys(dictationCombo) },
+          ] });
+          if (!response.success) throw new Error(response.structuredError?.message || "native registration failed");
+          this.nativePollTimer = setInterval(() => void this.pollNativeHotkeys(), 20);
+          console.log(`[Neo] Native hold-to-talk registered: ${pttCombo}; dictation toggle: ${dictationCombo}`);
+          return;
+        } catch (error) {
+          if (attempt === 9) console.warn("[Neo] Native hotkeys unavailable; enabling explicit toggle compatibility mode:", error instanceof Error ? error.message : error);
+          else await new Promise(resolve => setTimeout(resolve, 100));
+        }
+      }
     }
+    this.registerCompatibility(pttCombo, dictationCombo);
+  }
+
+  private registerCompatibility(pttCombo: string, dictationCombo: string): void {
+    const pttOk = globalShortcut.register(pttCombo, () => void this.toggleRecording());
+    const dictOk = globalShortcut.register(dictationCombo, () => void this.toggleDictation());
+    if (!pttOk) console.error(`[Neo] Failed to register PTT hotkey: ${pttCombo}`);
+    else console.log(`[Neo] PTT compatibility hotkey registered: ${pttCombo} (toggle)`);
+    if (!dictOk) console.error(`[Neo] Failed to register dictation hotkey: ${dictationCombo}`);
+  }
+
+  private async pollNativeHotkeys(): Promise<void> {
+    if (this.nativePollBusy) return;
+    const native = getActiveNativeCore();
+    if (!native) return;
+    this.nativePollBusy = true;
+    try {
+      const response = await native.request<{ events: Array<{ id: string; type: "down" | "up" }> }>("get_hotkey_state", {}, 500);
+      if (!response.success || !response.result) return;
+      for (const event of response.result.events) {
+        if (event.id === "push_to_talk") {
+          if (event.type === "down" && !this.isRecording) await this.startNativeCapture(false);
+          if (event.type === "up" && this.isRecording) await this.stopNativeCapture(false);
+        } else if (event.id === "dictation" && event.type === "down") {
+          if (this.isDictating) await this.stopNativeCapture(true);
+          else await this.startNativeCapture(true);
+        }
+      }
+    } catch (error) {
+      console.warn("[Neo] Native hotkey poll failed:", error instanceof Error ? error.message : error);
+    } finally {
+      this.nativePollBusy = false;
+    }
+  }
+  private async startNativeCapture(dictation: boolean): Promise<void> {
+    if ((dictation && this.isRecording) || (!dictation && this.isDictating)) return;
+    const native = getActiveNativeCore();
+    if (!native || !this.nativeCaptureHandler) {
+      this.broadcastStage("error", "Native audio capture is unavailable");
+      return;
+    }
+    try {
+      this.activeTraceId = beginTrace();
+      traceLog("hotkey", dictation ? "dictation capture start" : "push-to-talk capture start");
+      // Barge-in: stop speech before opening the microphone.
+      await native.request("stop_playback", {}, 1000).catch(() => undefined);
+      const response = await native.request("start_audio_capture", { maxDurationMs: neoConfig().localAudio.sttMaxUtteranceMs }, 7000);
+      if (!response.success) throw new Error(response.structuredError?.message || "native capture failed to start");
+      if (dictation) this.isDictating = true;
+      else this.isRecording = true;
+      setVoiceBusy(true);
+      this.broadcastStage("recording", dictation ? "Dictating… press the hotkey again to stop" : "Listening… release the hotkey to stop");
+    } catch (error) {
+      setVoiceBusy(false);
+      this.broadcastStage("error", error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  private async stopNativeCapture(dictation: boolean): Promise<void> {
+    const native = getActiveNativeCore();
+    if (!native || !this.nativeCaptureHandler) return;
+    if (dictation) this.isDictating = false;
+    else this.isRecording = false;
+    setVoiceBusy(false);
+    this.broadcastStage("transcribing", dictation ? "Dictating…" : "Processing your voice…");
+    try {
+      if (this.activeTraceId) beginTrace(this.activeTraceId);
+      traceLog("hotkey", "capture stop");
+      const response = await native.request<NativeCaptureResult>("stop_audio_capture", {}, 7000);
+      if (!response.success || !response.result?.path) throw new Error(response.structuredError?.message || "native capture failed to stop");
+      response.result.traceId = this.activeTraceId || undefined;
+      const result = await this.nativeCaptureHandler(response.result.path, dictation, response.result);
+      this.activeTraceId = null;
+      if (result.error) this.broadcastStage("error", result.error.slice(0, 80));
+    } catch (error) {
+      this.broadcastStage("error", error instanceof Error ? error.message : String(error));
+    }
+  }
+  private async toggleRecording(): Promise<void> {
+    if (this.isDictating) return;
+
+    if (!this.isRecording) {
+      // Starting — chat must exist so getUserMedia can run.
+      try {
+        if (this.ensureChatReady) {
+          await this.ensureChatReady();
+        }
+      } catch (err) {
+        console.error(
+          "[Neo] Could not open chat for PTT:",
+          err instanceof Error ? err.message : err
+        );
+        this.broadcastStage("error", "Open the chat window to use voice");
+        return;
+      }
+
+      this.isRecording = true;
+      setVoiceBusy(true); // pause circle-explain so Ctrl+Shift+Space never arms trail
+      this.broadcastRecording(true);
+      this.broadcastStage("recording", "Listening… press hotkey again to stop");
+      console.log("[Neo] Push-to-talk: recording started");
+    } else {
+      this.isRecording = false;
+      setVoiceBusy(false);
+      this.broadcastRecording(false);
+      this.broadcastStage("transcribing", "Processing your voice…");
+      console.log("[Neo] Push-to-talk: recording stopped");
+    }
+  }
+
+  private async toggleDictation(): Promise<void> {
+    if (this.isRecording) return;
+
+    this.isDictating = !this.isDictating;
+    setVoiceBusy(this.isDictating);
+
+    BrowserWindow.getAllWindows().forEach((win) => {
+      if (!win.isDestroyed()) {
+        win.webContents.send(
+          "hotkey:dictation-recording-changed",
+          this.isDictating
+        );
+      }
+    });
+
+    if (this.isDictating) {
+      console.log("[Neo] Dictation: recording started");
+    } else {
+      console.log("[Neo] Dictation: recording stopped");
+    }
+  }
+
+  private broadcastRecording(isRecording: boolean): void {
+    setVoiceBusy(isRecording || this.isDictating);
+    BrowserWindow.getAllWindows().forEach((win) => {
+      if (!win.isDestroyed()) {
+        win.webContents.send("hotkey:recording-changed", isRecording);
+      }
+    });
+  }
+
+  private broadcastStage(stage: string, label: string): void {
+    BrowserWindow.getAllWindows().forEach((win) => {
+      if (!win.isDestroyed()) {
+        win.webContents.send("companion:stage", { stage, label });
+      }
+    });
+    // Companion cursor waveform
+    const visual =
+      stage === "recording"
+        ? "listening"
+        : stage === "done"
+          ? "idle"
+          : "thinking";
+    BrowserWindow.getAllWindows().forEach((win) => {
+      if (!win.isDestroyed()) {
+        win.webContents.send("companion:visual-state", visual);
+      }
+    });
   }
 
   unregister(): void {
     globalShortcut.unregisterAll();
   }
+}
+
+function parseHotkeyKeys(combo: string): number[] {
+  const map: Record<string, number> = { ctrl: 0x11, control: 0x11, shift: 0x10, alt: 0x12, space: 0x20, enter: 0x0d, escape: 0x1b };
+  return combo.split("+").map(part => {
+    const normalized = part.trim().toLowerCase();
+    if (map[normalized]) return map[normalized];
+    if (/^[a-z]$/.test(normalized)) return normalized.toUpperCase().charCodeAt(0);
+    if (/^[0-9]$/.test(normalized)) return normalized.charCodeAt(0);
+    throw new Error(`Unsupported hotkey key: ${part}`);
+  });
 }

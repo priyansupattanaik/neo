@@ -2,281 +2,380 @@
 <html>
 <head>
   <meta charset="UTF-8">
-  <title>Clicky Overlay</title>
+  <title>Neo Overlay</title>
   <style>
-    * { margin: 0; padding: 0; }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
     html, body {
       width: 100vw;
       height: 100vh;
       overflow: hidden;
       background: transparent;
       user-select: none;
-      -webkit-app-region: no-drag;
+      pointer-events: none;
     }
-
-    #cursor {
-      position: absolute;
+    #trail {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 9998;
+      pointer-events: none;
+    }
+    /*
+     * Neo forward cursor — large hitbox so glow never crops.
+     * Shape is a pure arrowhead (no stem/tail). Always upright.
+     */
+    #pointer {
+      position: fixed;
+      left: 0;
+      top: 0;
       width: 48px;
       height: 48px;
-      border-radius: 50%;
-      background: rgba(59, 130, 246, 0.95);
-      box-shadow: 0 0 30px rgba(59, 130, 246, 0.9), 0 0 60px rgba(59, 130, 246, 0.6), 0 0 0 4px rgba(255, 255, 255, 0.9);
-      transform: translate(-50%, -50%);
+      margin-left: -10px;
+      margin-top: -8px;
+      z-index: 10002;
       pointer-events: none;
       opacity: 0;
-      transition: left 0.4s ease-out, top 0.4s ease-out, opacity 0.3s ease;
-      z-index: 9999;
+      transition: opacity 0.14s ease;
+      will-change: left, top, opacity;
+      overflow: visible;
     }
-
-    #cursor.visible {
-      opacity: 1;
+    #pointer.show { opacity: 1; }
+    #pointer.show #tri { animation: overlayBreathe 1.8s ease-in-out infinite; }
+    @keyframes overlayBreathe {
+      0%, 100% { transform: scale(0.97); }
+      50% { transform: scale(1.035); }
     }
-
-    #cursor::after {
-      content: '';
-      position: absolute;
-      width: 100%;
-      height: 100%;
-      border-radius: 50%;
-      background: rgba(59, 130, 246, 0.4);
-      animation: pulse 1.5s ease-in-out infinite;
+    #pointer #tri { transform-origin: 46% 48%; }
+    #pointer.clicking #tri {
+      animation: clickPulse 0.28s ease-out;
     }
-
-    #label {
-      position: absolute;
-      transform: translate(-50%, 20px);
-      background: rgba(0, 0, 0, 0.8);
-      color: white;
-      padding: 4px 10px;
-      border-radius: 6px;
-      font-family: -apple-system, 'Segoe UI', sans-serif;
-      font-size: 13px;
+    @keyframes clickPulse {
+      0% { transform: scale(1); }
+      40% { transform: scale(0.86); }
+      100% { transform: scale(1); }
+    }
+    #pointer svg {
+      width: 48px;
+      height: 48px;
+      display: block;
+      overflow: visible;
+    }
+    #hint {
+      position: fixed;
+      transform: translate(22px, 8px);
+      background: rgba(15, 23, 42, 0.92);
+      color: #dbeafe;
+      font: 600 12px/1.2 'Segoe UI', system-ui, sans-serif;
+      padding: 5px 11px;
+      border-radius: 8px;
+      border: 1px solid rgba(59, 130, 246, 0.35);
+      opacity: 0;
+      transition: opacity 0.15s ease;
+      z-index: 10003;
       white-space: nowrap;
-      pointer-events: none;
-      opacity: 0;
-      transition: opacity 0.3s ease;
+      max-width: 240px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.25);
     }
-
-    #label.visible {
-      opacity: 1;
+    #hint.show { opacity: 1; }
+    #chip {
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      display: none;
+      align-items: center;
+      gap: 8px;
+      background: rgba(15, 23, 42, 0.88);
+      color: #e2e8f0;
+      font: 500 12px/1.2 'Segoe UI', system-ui, sans-serif;
+      padding: 8px 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(59, 130, 246, 0.3);
+      z-index: 10000;
     }
-
-    @keyframes pulse {
-      0%, 100% { transform: scale(1); opacity: 0.4; }
-      50% { transform: scale(2); opacity: 0; }
-    }
-
-    /* Cursor buddy — always-on glow that follows mouse */
-    #cursor-buddy {
-      position: absolute;
-      width: 20px;
-      height: 20px;
+    #chip.show { display: flex; }
+    #chip-dot {
+      width: 7px;
+      height: 7px;
       border-radius: 50%;
-      background: rgba(59, 130, 246, 0.6);
-      box-shadow: 0 0 16px rgba(59, 130, 246, 0.5), 0 0 32px rgba(59, 130, 246, 0.2);
-      transform: translate(-50%, -50%);
-      pointer-events: none;
-      z-index: 9998;
-      opacity: 0;
-      transition: opacity 0.3s ease;
+      background: #3b82f6;
+      flex-shrink: 0;
     }
-
-    #cursor-buddy.visible {
-      opacity: 1;
+    #chip.recording #chip-dot { background: #ef4444; }
+    #chip.circle #chip-dot { background: #60a5fa; box-shadow: 0 0 8px #3b82f6; }
+    #level {
+      width: 56px;
+      height: 3px;
+      background: rgba(255,255,255,0.12);
+      border-radius: 2px;
+      overflow: hidden;
+      display: none;
     }
-
-    #cursor-buddy::after {
-      content: '';
-      position: absolute;
-      width: 100%;
+    #chip.recording #level { display: block; }
+    #level > i {
+      display: block;
       height: 100%;
-      border-radius: 50%;
-      background: rgba(59, 130, 246, 0.3);
-      animation: buddy-pulse 2s ease-in-out infinite;
-    }
-
-    @keyframes buddy-pulse {
-      0%, 100% { transform: scale(1); opacity: 0.3; }
-      50% { transform: scale(1.8); opacity: 0; }
-    }
-
-    /* Recording indicator */
-    #recording-indicator {
-      position: fixed;
-      top: 20px;
-      right: 20px;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      background: rgba(0, 0, 0, 0.7);
-      padding: 8px 16px;
-      border-radius: 20px;
-      opacity: 0;
-      transition: opacity 0.2s ease;
-    }
-
-    #recording-indicator.active {
-      opacity: 1;
-    }
-
-    #recording-dot {
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-      background: #ef4444;
-      animation: blink 1s ease-in-out infinite;
-    }
-
-    #recording-text {
-      color: white;
-      font-family: 'Segoe UI', sans-serif;
-      font-size: 13px;
-    }
-
-    @keyframes blink {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.3; }
-    }
-
-    /* Processing indicator */
-    #processing-indicator {
-      position: fixed;
-      top: 20px;
-      left: 20px;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      background: rgba(0, 0, 0, 0.7);
-      padding: 8px 16px;
-      border-radius: 20px;
-      opacity: 0;
-      transition: opacity 0.2s ease;
-    }
-
-    #processing-indicator.active {
-      opacity: 1;
-    }
-
-    #processing-dot {
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-      background: #638cff;
-      animation: blink 1s ease-in-out infinite;
-    }
-
-    #processing-text {
-      color: white;
-      font-family: 'Segoe UI', sans-serif;
-      font-size: 13px;
+      width: 0%;
+      background: #3b82f6;
     }
   </style>
 </head>
 <body>
-  <div id="cursor-buddy"></div>
-  <div id="cursor"></div>
-  <div id="label"></div>
-
-  <div id="recording-indicator">
-    <div id="recording-dot"></div>
-    <span id="recording-text">Listening...</span>
+  <canvas id="trail"></canvas>
+  <div id="pointer" aria-hidden="true">
+    <svg viewBox="-18 -18 156 156" overflow="visible">
+      <defs>
+        <linearGradient id="neo-accent-overlay" x1="28" y1="16" x2="108" y2="91" gradientUnits="userSpaceOnUse"><stop stop-color="#60B5FF"/><stop offset="1" stop-color="#2F9EFF"/></linearGradient>
+        <linearGradient id="neo-blue-overlay" x1="24" y1="12" x2="69" y2="108" gradientUnits="userSpaceOnUse"><stop stop-color="#2E80FF"/><stop offset="1" stop-color="#1559E8"/></linearGradient>
+        <filter id="neo-glow-overlay" x="-35%" y="-35%" width="170%" height="170%" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="0" stdDeviation="7" flood-color="#2563EB" flood-opacity=".34"/><feDropShadow dx="0" dy="1" stdDeviation="2" flood-color="#60B5FF" flood-opacity=".3"/></filter>
+      </defs>
+      <g id="tri" filter="url(#neo-glow-overlay)">
+        <path d="M28 12c-5.8-3.4-12.6 1.7-10.8 8.2l23 84.1c1.8 6.7 10.2 8.8 15 3.8l58.1-40.9c6.3-4.4 6.1-10.8-.4-15L28 12Z" fill="url(#neo-accent-overlay)"/>
+        <path d="M28 12c-5.8-3.4-12.6 1.7-10.8 8.2l23 84.1c1.8 6.7 10.2 8.8 15 3.8l34.1-40.5c4.4-5.2 3.6-11.8-1.8-15.9L28 12Z" fill="url(#neo-blue-overlay)"/>
+        <path d="m45.8 25.4 42.3 31.9c2.4 1.8 3.3 4.1 2.8 6.6 1.8-4.7.2-9.1-4.4-12.6L45.8 25.4Z" fill="#8CCBFF" fill-opacity=".72"/>
+      </g>
+    </svg>
   </div>
-
-  <div id="processing-indicator">
-    <div id="processing-dot"></div>
-    <span id="processing-text">Reading screen...</span>
+  <div id="hint"></div>
+  <div id="chip">
+    <span id="chip-dot"></span>
+    <span id="chip-text">Ready</span>
+    <span id="level"><i id="level-fill"></i></span>
   </div>
-
   <script>
-    const cursor = document.getElementById('cursor');
-    const label = document.getElementById('label');
-    const recordingIndicator = document.getElementById('recording-indicator');
+    console.log('[Neo overlay] forward cursor mark + brush ready');
 
-    console.log('[Clicky overlay] script loaded, window.clicky =', !!window.clicky);
+    const chip = document.getElementById('chip');
+    const chipText = document.getElementById('chip-text');
+    const levelFill = document.getElementById('level-fill');
+    const hint = document.getElementById('hint');
+    const pointer = document.getElementById('pointer');
+    const canvas = document.getElementById('trail');
+    const ctx = canvas.getContext('2d');
+    let hintTimer = null;
+    let flyRaf = null;
+    let dpr = 1;
 
-    // Handle point-at animations
-    if (window.clicky && window.clicky.onPoint) {
-      window.clicky.onPoint((tags) => {
-        console.log('[Clicky overlay] onPoint received tags:', JSON.stringify(tags));
-        if (tags.length === 0) return;
+    function resize() {
+      dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.round(window.innerWidth * dpr);
+      canvas.height = Math.round(window.innerHeight * dpr);
+      canvas.style.width = window.innerWidth + 'px';
+      canvas.style.height = window.innerHeight + 'px';
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    resize();
+    window.addEventListener('resize', resize);
 
-        let i = 0;
-        function pointNext() {
-          if (i >= tags.length) {
-            // Hide after last point
-            setTimeout(() => {
-              cursor.classList.remove('visible');
-              label.classList.remove('visible');
-            }, 3000);
-            return;
+    // Upright only — no rotation (rotation made edges look cropped)
+    function setPointer(x, y, _rot, show) {
+      pointer.style.left = Math.round(x) + 'px';
+      pointer.style.top = Math.round(y) + 'px';
+      pointer.classList.toggle('show', !!show);
+    }
+
+    function showHintAt(x, y, text) {
+      if (!text) return;
+      hint.style.left = x + 'px';
+      hint.style.top = y + 'px';
+      hint.textContent = text;
+      hint.classList.add('show');
+      if (hintTimer) clearTimeout(hintTimer);
+      hintTimer = setTimeout(() => hint.classList.remove('show'), 1600);
+    }
+
+    function flyAlong(points, durationMs, label, willClick) {
+      if (!points || points.length < 2) return;
+      if (flyRaf) cancelAnimationFrame(flyRaf);
+      const start = performance.now();
+      const dur = Math.max(120, durationMs || 400);
+      pointer.classList.add('show');
+      pointer.classList.remove('clicking');
+
+      const step = (now) => {
+        const t = Math.min(1, (now - start) / dur);
+        const e = 1 - Math.pow(1 - t, 3);
+        const idx = Math.min(points.length - 1, Math.floor(e * (points.length - 1)));
+        const p = points[idx];
+        setPointer(p.x, p.y, 0, true);
+        if (t < 1) {
+          flyRaf = requestAnimationFrame(step);
+        } else {
+          const last = points[points.length - 1];
+          setPointer(last.x, last.y, 0, true);
+          if (label) showHintAt(last.x, last.y, label);
+          if (willClick) {
+            pointer.classList.add('clicking');
+            setTimeout(() => pointer.classList.remove('clicking'), 320);
           }
-
-          const tag = tags[i];
-          console.log('[Clicky overlay] pointing at', tag.x, tag.y, tag.label);
-          cursor.style.left = tag.x + 'px';
-          cursor.style.top = tag.y + 'px';
-          cursor.classList.add('visible');
-
-          label.style.left = tag.x + 'px';
-          label.style.top = tag.y + 'px';
-          label.textContent = tag.label;
-          label.classList.add('visible');
-
-          i++;
-          setTimeout(pointNext, 2000);
+          setTimeout(() => {
+            setTimeout(() => pointer.classList.remove('show'), 900);
+          }, 400);
+          flyRaf = null;
         }
-
-        pointNext();
-      });
-    } else {
-      console.error('[Clicky overlay] window.clicky.onPoint is not available!');
+      };
+      flyRaf = requestAnimationFrame(step);
     }
 
-    // Handle cursor buddy tracking
-    const cursorBuddy = document.getElementById('cursor-buddy');
+    // --- Brush trail (circle explain only — not part of pointer) ---
+    let trailPoints = [];
+    let trailColor = '#3b82f6';
+    let baseWidth = 5;
+    let trailFadeMs = 1100;
+    let drawing = false;
+    let animId = null;
+    let releaseAt = 0;
 
-    window.clicky.onCursorBuddy((x, y) => {
-      cursorBuddy.style.left = x + 'px';
-      cursorBuddy.style.top = y + 'px';
-      if (!cursorBuddy.classList.contains('visible')) {
-        cursorBuddy.classList.add('visible');
-      }
-    });
-
-    window.clicky.onCursorBuddyVisible((visible) => {
-      if (visible) {
-        cursorBuddy.classList.add('visible');
+    function pushTrail(points, opts) {
+      drawing = !!opts.drawing;
+      trailColor = opts.color || trailColor;
+      baseWidth = opts.width || baseWidth;
+      trailFadeMs = opts.fadeMs || trailFadeMs;
+      if (drawing) {
+        releaseAt = 0;
+        if (points && points.length) {
+          const next = [];
+          for (let i = 0; i < points.length; i++) {
+            const p = points[i];
+            const prev = next[next.length - 1];
+            const t = typeof p.t === 'number' ? p.t : Date.now();
+            let w = baseWidth;
+            if (prev) {
+              const dist = Math.hypot(p.x - prev.x, p.y - prev.y);
+              const dt = Math.max(1, t - prev.t);
+              w = Math.max(baseWidth * 0.45, Math.min(baseWidth * 1.8, baseWidth * (1.35 - Math.min(0.85, (dist / dt) * 2.2))));
+            }
+            if (!prev || Math.hypot(p.x - prev.x, p.y - prev.y) >= 0.8) {
+              next.push({ x: p.x, y: p.y, t: t, w: w });
+            }
+          }
+          trailPoints = next;
+        }
       } else {
-        cursorBuddy.classList.remove('visible');
+        if (points && points.length) {
+          trailPoints = points.map((p) => ({
+            x: p.x,
+            y: p.y,
+            t: typeof p.t === 'number' ? p.t : Date.now(),
+            w: baseWidth,
+          }));
+        }
+        if (!releaseAt) releaseAt = Date.now();
       }
-    });
+      if (!animId) animId = requestAnimationFrame(paintTrail);
+    }
 
-    // Handle processing stages
-    const processingIndicator = document.getElementById('processing-indicator');
-    const processingText = document.getElementById('processing-text');
+    function paintTrail() {
+      animId = null;
+      const now = Date.now();
+      ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      if (trailPoints.length < 2) {
+        if (drawing || (releaseAt && now - releaseAt < trailFadeMs)) {
+          animId = requestAnimationFrame(paintTrail);
+        }
+        return;
+      }
+      let globalAlpha = 1;
+      if (!drawing && releaseAt) {
+        globalAlpha = Math.max(0, 1 - (now - releaseAt) / trailFadeMs);
+        if (globalAlpha <= 0.02) {
+          trailPoints = [];
+          releaseAt = 0;
+          return;
+        }
+      }
+      ctx.save();
+      ctx.globalAlpha = globalAlpha;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      for (let i = 1; i < trailPoints.length; i++) {
+        const a = trailPoints[i - 1];
+        const b = trailPoints[i];
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.strokeStyle = hexToRgba(trailColor, 0.85);
+        ctx.lineWidth = ((a.w || baseWidth) + (b.w || baseWidth)) / 2;
+        ctx.shadowColor = trailColor;
+        ctx.shadowBlur = 6;
+        ctx.stroke();
+      }
+      ctx.restore();
+      if (drawing || (releaseAt && now - releaseAt < trailFadeMs)) {
+        animId = requestAnimationFrame(paintTrail);
+      }
+    }
 
-    if (window.clicky && window.clicky.onStage) {
-      window.clicky.onStage(({ stage, label }) => {
-        if (stage === 'done' || stage === 'speaking') {
-          processingIndicator.classList.remove('active');
-        } else {
-          processingText.textContent = label;
-          processingIndicator.classList.add('active');
+    function hexToRgba(hex, a) {
+      const h = (hex || '#3b82f6').replace('#', '');
+      const full = h.length === 3 ? h.split('').map((c) => c + c).join('') : h;
+      const n = parseInt(full, 16);
+      const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+      return 'rgba(' + r + ',' + g + ',' + b + ',' + a + ')';
+    }
+
+    function showChip(text, mode) {
+      chipText.textContent = text || 'Working…';
+      chip.classList.add('show');
+      chip.classList.toggle('recording', mode === 'recording');
+      chip.classList.toggle('circle', mode === 'circle');
+    }
+    function hideChip() {
+      chip.classList.remove('show', 'recording', 'circle');
+      levelFill.style.width = '0%';
+    }
+
+    if (window.neo && window.neo.onTrail) {
+      window.neo.onTrail((data) => {
+        pushTrail(data.points || [], data);
+        if (data.drawing) showChip(data.hint || 'Circle mode — draw, release…', 'circle');
+      });
+    }
+    if (window.neo && window.neo.onPoint) {
+      window.neo.onPoint((tags) => {
+        if (!tags || !tags.length) return;
+        const t = tags[0];
+        setPointer(t.x, t.y, 0, true);
+        if (t.label) showHintAt(t.x, t.y, t.label);
+        setTimeout(() => pointer.classList.remove('show'), 1400);
+      });
+    }
+    if (window.neo && window.neo.onFly) {
+      window.neo.onFly((data) => {
+        if (data.mode === 'companion') return;
+        flyAlong(data.points || [], data.durationMs, data.label, data.click);
+      });
+    }
+    if (window.neo && window.neo.onFlySettle) {
+      window.neo.onFlySettle((data) => {
+        if (typeof data.x === 'number') {
+          setPointer(data.x, data.y, 0, true);
+          if (data.label) showHintAt(data.x, data.y, data.label);
+          if (data.click) pointer.classList.add('clicking');
         }
       });
     }
-
-    // Handle recording state
-    if (window.clicky && window.clicky.onRecordingChanged) {
-      window.clicky.onRecordingChanged((isRecording) => {
-        if (isRecording) {
-          recordingIndicator.classList.add('active');
-        } else {
-          recordingIndicator.classList.remove('active');
-        }
+    if (window.neo && window.neo.onStage) {
+      window.neo.onStage(({ stage, label }) => {
+        if (stage === 'done') { hideChip(); return; }
+        if (stage === 'recording') { showChip(label || 'Listening…', 'recording'); return; }
+        if (label && /circle/i.test(label)) { showChip(label, 'circle'); return; }
+        showChip(label || stage || 'Working…', 'work');
       });
-    } else {
-      console.error('[Clicky overlay] window.clicky.onRecordingChanged is not available!');
+    }
+    if (window.neo && window.neo.onRecordingChanged) {
+      window.neo.onRecordingChanged((on) => {
+        if (on) showChip('Listening…', 'recording');
+        else hideChip();
+      });
+    }
+    if (window.neo && window.neo.onAudioLevel) {
+      window.neo.onAudioLevel((level) => {
+        const rms = typeof level === 'number' ? level : (level && level.rms) || 0;
+        levelFill.style.width = Math.min(100, Math.round(rms * 280)) + '%';
+      });
     }
   </script>
 </body>

@@ -1,39 +1,28 @@
-# Clicky Windows — TODO
+# Neo — TODO
 
-## Smart Screenshot Detection
+## Done (do not re-build)
 
-**Priority:** Medium
-**Context:** Currently every query captures a fresh screenshot, even for follow-up questions where the screen hasn't changed. This wastes latency and API cost on image tokens.
+- Push-to-talk + STT providers (see `src/main/hotkey.ts`, `src/services/transcription/`)
+- Vision via NVIDIA NIM / Groq (`src/services/nvidia-nim.ts`)
+- ReAct multi-step desktop agent (`src/agents/react.ts` + `tools.ts`)
+- UIA-first click path + anti-hallucination abstain
+- Cartesia TTS as the live speak path
+- Catalog from env (`NEO_CATALOG_JSON`), no hardcoded product brand URLs
 
-**Proposed approach:**
-- Track timestamp of last screenshot
-- If last response was < 10 seconds ago AND user's message doesn't contain screen-related keywords (`screen`, `see`, `look`, `show`, `what's on`, `describe`, `open`, `app`, `window`), skip the screenshot and send text-only
-- Add a "rescan screen" button or keyword (e.g., `/look`) to force a fresh capture
-- User can always type "look at my screen" to trigger a new screenshot
+## Next (product)
 
-**Files to modify:**
-- `src/main/companion.ts` — add keyword detection + timestamp logic in `processQuery()`
-- `src/services/claude.ts` / `src/services/openai-chat.ts` — make screenshots optional in query params
+- [ ] Smart screenshot skip for pure follow-up chat (see `docs/plans/PLAN-smart-recapture.md` if present)
+- [ ] Multi-monitor overlay polish
+- [ ] Conversation export (markdown)
+- [ ] Optional: remove unused TTS modules once re-enable is ruled out for good
 
-## HIPAA Phase 2
+## Ponytail debt (tech)
 
-See `PLAN-clicky-windows.md` in watson repo for full breakdown. Key items:
-- [ ] Local Whisper integration (whisper.cpp native addon)
-- [ ] Audit logging
-- [ ] Self-hosted LLM endpoint support
-- [ ] Data encryption at rest
+- [x] Single multi-step detector (`isMultiStepCommand` shared with intent)
+- [x] Linear executor thinned to `tools.ts` (delete executor when `NEO_REACT=false` unused)
+- [ ] Harden ReAct verify (process id / window title, not soft elementCount)
+- [ ] Keep docs (`README`, `CLAUDE.md`) in sync when providers change
 
-## Voice Input (Push-to-Talk)
+## HIPAA / local-only
 
-The hotkey + IPC wiring exists but renderer-side mic capture (Web Audio API / getUserMedia) is not built yet.
-- [ ] Mic capture in renderer via getUserMedia
-- [ ] Audio chunk streaming to transcription provider
-- [ ] Wire up Ctrl+Alt+Space → mic → transcribe → query flow
-
-## Future Enhancements
-
-- [ ] Cross-platform (Linux) support via Electron
-- [ ] Conversation export (save chat as markdown)
-- [ ] Multi-monitor overlay improvements
-- [ ] Custom hotkey configuration in chat UI
-- [ ] Image paste support (paste screenshot instead of auto-capture)
+- Local Whisper path exists; full audit log + encryption-at-rest still open if needed for a product mode

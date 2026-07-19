@@ -10,7 +10,7 @@
 
 Skip unnecessary screenshot captures for follow-up questions, and optionally re-capture mid-conversation when the user references something visual. Saves latency and API cost on image tokens.
 
-Credit: Combined insight from [m13v](https://github.com/farzaa/clicky/issues/26#issuecomment-) (mid-conversation recapture) and internal TODO.
+Credit: historical upstream discussion and internal TODO; see `NOTICE` for attribution.
 
 ## Tasks
 

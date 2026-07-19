@@ -1,103 +1,44 @@
-# Voice & Text-to-Speech
+# Voice and text-to-speech
 
-Clicky supports voice input (speech-to-text) and spoken responses (text-to-speech). Both are optional — you can use Clicky with just text input and silent responses.
+Neo is local-first. Voice input defaults to Faster-Whisper, speech detection to Silero, and spoken output to Kokoro with cancellable Windows SAPI fallback. Cloud adapters remain optional explicit compatibility paths.
 
-## Voice Input (Transcription)
+## Capture flow
 
-Voice input lets you ask questions by speaking instead of typing. Hold the push-to-talk hotkey, speak, and release.
+1. The bundled .NET helper opens the selected WASAPI endpoint before the renderer is involved.
+2. It writes a bounded temporary WAV with the native rate/channel/format metadata.
+3. Neo validates PCM, Float32, and WAVE_FORMAT_EXTENSIBLE input, then downmixes/resamples to 16 kHz mono.
+4. Silero decides speech/no-speech when ready. RMS is diagnostic-only.
+5. The persistent Faster-Whisper worker transcribes locally.
+6. The temporary capture is deleted; normal mode does not retain audio.
 
-### Providers
+## Controls
 
-| Provider | Quality | Latency | Privacy | Key Required |
-|----------|---------|---------|---------|-------------|
-| **AssemblyAI** | Excellent | Low (real-time streaming) | Cloud — audio sent to AssemblyAI | Yes |
-| **OpenAI Whisper API** | Excellent | Medium (batch) | Cloud — audio sent to OpenAI | Yes |
-| **Whisper Local** | Good | Higher (depends on hardware) | Private — nothing leaves your device | No |
+| Shortcut | Behavior |
+| --- | --- |
+| `Ctrl+Shift+Space` | Push-to-talk request |
+| `Ctrl+Alt+D` | Dictate into the focused field |
 
-### Setting Up AssemblyAI (Recommended)
+Use Settings to select a microphone, record/analyze a sample, compare raw and processed playback, stop playback, and inspect VAD/transcript/latency.
 
-1. Sign up at [assemblyai.com](https://www.assemblyai.com/)
-2. Copy your API key from the dashboard
-3. In Clicky, open Settings (tray > Settings)
-4. Paste the key in the **AssemblyAI API Key** field
-5. Set **Transcription Provider** to "AssemblyAI"
-6. Save
+## Explicit local installation
 
-### Using Local Whisper (No Cloud)
+- STT Python/runtime: `%LOCALAPPDATA%\Neo\runtime\stt`
+- STT model: configured by `NEO_STT_MODEL` or the per-user installation
+- VAD Python/runtime: `%LOCALAPPDATA%\Neo\runtime\vad`
+- Kokoro: `NEO_KOKORO_MODEL_DIR` plus its explicitly installed worker runtime
 
-Local Whisper runs transcription entirely on your machine via [whisper.cpp](https://github.com/ggml-org/whisper.cpp). No API key needed, no audio leaves your device.
+Neo never downloads weights during startup. The Settings readiness panel distinguishes missing runtime, missing model, and ready state.
 
-**1. Download the whisper.cpp Windows binaries**
+## TTS
 
-Grab a prebuilt release from [whisper.cpp releases](https://github.com/ggml-org/whisper.cpp/releases) (look for a `whisper-bin-x64.zip` or similar) and place the following files in `bin/Release/` at the repo root:
+`TTS_PROVIDER=local` selects Kokoro-first behavior. If Kokoro is not ready, Neo uses Windows SAPI through the native helper. `stop()` cancels both paths. Text cleanup removes JSON/action tags and URLs while preserving decimals and Windows paths.
 
-```
-bin/Release/
-├── whisper-cli.exe
-├── whisper.dll
-├── ggml.dll
-├── ggml-base.dll
-└── ggml-cpu.dll
-```
+For the previously configured natural hosted voice, set TTS_PROVIDER=cartesia and its credentials in %APPDATA%\Neo\.env (installed) or the repository .env (development). This sends response text to Cartesia and is never selected without that explicit setting.
 
-**2. Download a Whisper model**
+Optional Cartesia, OpenAI, ElevenLabs, and Edge adapters send text externally only when explicitly selected. `HIPAA_MODE=true` overrides cloud-configured STT/TTS and forces the local providers.
 
-Download a GGML model from [huggingface.co/ggerganov/whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp/tree/main) and place it in `models/`:
+## Diagnostics and privacy
 
-```
-models/ggml-base.bin
-```
+`NEO_AUDIO_DEBUG=false` stores no diagnostic captures. If explicitly enabled, bounded raw/processed artifacts and metadata are retained for `NEO_DIAGNOSTICS_RETENTION_DAYS` and can be deleted from Settings.
 
-`ggml-base.bin` (~142 MB, multilingual) is a good quality/speed trade-off. Smaller options: `ggml-tiny.bin` (fast, lower quality). Larger: `ggml-small.bin` / `ggml-medium.bin` (slower, better quality).
-
-> Clicky currently hard-codes `ggml-base.bin` as the model filename — if you want to use a different model, either rename your file or update the path in `src/services/transcription/whisper-local.ts`.
-
-**3. Enable in settings**
-
-1. Open Settings from the tray icon
-2. Set **Transcription Provider** to "Whisper Local"
-3. Save
-
-Performance depends on your CPU. On a modern laptop, `base` transcribes a ~5 second clip in ~1 second.
-
-### Push-to-Talk
-
-The default hotkey is `Ctrl+Alt+Space`. You can change this in Settings under the hotkey configuration.
-
-1. Press and hold the hotkey
-2. Speak your question
-3. Release — Clicky transcribes and sends your question with a screenshot
-
-## Text-to-Speech (TTS)
-
-TTS makes Clicky speak its responses aloud.
-
-### Providers
-
-| Provider | Voice Quality | Latency | Privacy | Key Required |
-|----------|-------------|---------|---------|-------------|
-| **ElevenLabs** | Very natural | Low | Cloud — response text sent to ElevenLabs | Yes |
-| **Windows SAPI** | Robotic but clear | Very low | Private — nothing leaves your device | No |
-
-### Setting Up ElevenLabs
-
-1. Sign up at [elevenlabs.io](https://elevenlabs.io/)
-2. Go to your profile > API Keys
-3. Copy your API key
-4. In Clicky Settings, paste it in the **ElevenLabs API Key** field
-5. Set **TTS Provider** to "ElevenLabs"
-6. Save
-
-The default voice is `kPzsL2i3teMYv0FxEYQ6`. You can change it in the full Settings panel by entering a different ElevenLabs voice ID.
-
-### Using Windows SAPI (No Cloud)
-
-Windows has built-in speech synthesis. It sounds robotic but works instantly with no setup.
-
-1. Open Settings
-2. Set **TTS Provider** to "Windows SAPI"
-3. Save
-
-### Disabling TTS
-
-Toggle **Spoken responses** off in Settings if you prefer text-only responses.
+The latest measured physical device capture/playback passed, but the user-spoken first/last-word corpus is still a manual acceptance boundary. See `neo-rebuild/AUDIO-DIAGNOSIS.md`.

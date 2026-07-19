@@ -1,7 +1,8 @@
 import { desktopCapturer, nativeImage, screen } from "electron";
+import { neoConfig } from "../config/neo-config";
 
 export interface ScreenshotResult {
-  /** Base64-encoded JPEG (downsampled for pass-1 Claude input) */
+  /** Base64-encoded JPEG (downsampled for pass-1 vision input) */
   data: string;
   /** Display index */
   displayIndex: number;
@@ -16,12 +17,15 @@ export interface ScreenshotResult {
   _source?: Electron.NativeImage;
 }
 
-// 1568 is Anthropic's recommended max edge for vision input — going higher on
-// the pass-1 image triggers automatic API-side downscaling that confuses
-// coordinate output. We still capture at native res so refinement crops have
-// real pixel density.
-const MAX_DIMENSION = 1568;
-const JPEG_QUALITY = 85;
+// Max edge for pass-1 vision input (default 1568). Higher can trigger
+// provider-side downscaling that invalidates coordinates. Overridable via
+// NEO_MAX_IMAGE_DIM / NEO_JPEG_QUALITY.
+function maxDimension(): number {
+  return neoConfig().vision.maxImageDimension;
+}
+function jpegQuality(): number {
+  return neoConfig().vision.jpegQuality;
+}
 
 export class ScreenCapture {
   /**
@@ -33,6 +37,8 @@ export class ScreenCapture {
 
     // Ask for the largest native-pixel edge across all displays. Electron will
     // clamp to what the OS provides, so oversized requests are safe.
+    const MAX_DIMENSION = maxDimension();
+    const JPEG_QUALITY = jpegQuality();
     let maxNativeEdge = MAX_DIMENSION;
     for (const d of displays) {
       const sf = d.scaleFactor || 1;
@@ -122,6 +128,58 @@ export class ScreenCapture {
 }
 
 /**
+ * Map absolute virtual-desktop cursor position into each screenshot's
+ * IMAGE pixel space. Only returns screens where the cursor currently lies.
+ */
+export function mapCursorToScreens(
+  cursor: { x: number; y: number },
+  screenshots: ScreenshotResult[]
+): Array<{
+  screen: number;
+  imageX: number;
+  imageY: number;
+  displayX: number;
+  displayY: number;
+}> {
+  const result: Array<{
+    screen: number;
+    imageX: number;
+    imageY: number;
+    displayX: number;
+    displayY: number;
+  }> = [];
+
+  for (let i = 0; i < screenshots.length; i++) {
+    const shot = screenshots[i];
+    const localX = cursor.x - shot.bounds.x;
+    const localY = cursor.y - shot.bounds.y;
+    if (
+      localX < 0 ||
+      localY < 0 ||
+      localX >= shot.bounds.width ||
+      localY >= shot.bounds.height
+    ) {
+      continue;
+    }
+    const imageX = Math.round(
+      (localX / shot.bounds.width) * shot.imageDimensions.width
+    );
+    const imageY = Math.round(
+      (localY / shot.bounds.height) * shot.imageDimensions.height
+    );
+    result.push({
+      screen: i,
+      imageX: Math.max(0, Math.min(shot.imageDimensions.width - 1, imageX)),
+      imageY: Math.max(0, Math.min(shot.imageDimensions.height - 1, imageY)),
+      displayX: Math.round(localX),
+      displayY: Math.round(localY),
+    });
+  }
+
+  return result;
+}
+
+/**
  * Crop a square region around (cx, cy) for second-pass pointing refinement.
  *
  * (cx, cy) and `size` are expressed in the **downsampled imageDimensions
@@ -136,6 +194,60 @@ export class ScreenCapture {
  *  - `pxPerImageDim`     : scale factor from imageDimensions → JPEG pixels
  *                          (refined coords ÷ this = offset in imageDims space)
  */
+/**
+ * Crop a display-space rectangle (DIP absolute desktop coords → this shot).
+ * Used by the configured hold-key + circle explain gesture.
+ */
+export function cropDisplayRect(
+  shot: ScreenshotResult,
+  absDip: { x: number; y: number; width: number; height: number }
+): { data: string; w: number; h: number } | null {
+  const localX = absDip.x - shot.bounds.x;
+  const localY = absDip.y - shot.bounds.y;
+  // Intersection with this display
+  const x0 = Math.max(0, localX);
+  const y0 = Math.max(0, localY);
+  const x1 = Math.min(shot.bounds.width, localX + absDip.width);
+  const y1 = Math.min(shot.bounds.height, localY + absDip.height);
+  const w = x1 - x0;
+  const h = y1 - y0;
+  if (w < 8 || h < 8) return null;
+
+  const scaleX = shot.imageDimensions.width / shot.bounds.width;
+  const scaleY = shot.imageDimensions.height / shot.bounds.height;
+  const ix = Math.round(x0 * scaleX);
+  const iy = Math.round(y0 * scaleY);
+  const iw = Math.max(8, Math.round(w * scaleX));
+  const ih = Math.max(8, Math.round(h * scaleY));
+
+  if (shot._source) {
+    const source = shot._source;
+    const native = source.getSize();
+    const rx = native.width / shot.imageDimensions.width;
+    const ry = native.height / shot.imageDimensions.height;
+    const nx = Math.round(ix * rx);
+    const ny = Math.round(iy * ry);
+    const nw = Math.min(native.width - nx, Math.round(iw * rx));
+    const nh = Math.min(native.height - ny, Math.round(ih * ry));
+    if (nw < 4 || nh < 4) return null;
+    const cropped = source.crop({ x: nx, y: ny, width: nw, height: nh });
+    const jpeg = cropped.toJPEG(neoConfig().vision.jpegQuality);
+    const sz = cropped.getSize();
+    return { data: jpeg.toString("base64"), w: sz.width, h: sz.height };
+  }
+
+  const img = nativeImage.createFromBuffer(Buffer.from(shot.data, "base64"));
+  const full = img.getSize();
+  const cx = Math.max(0, Math.min(full.width - 1, ix));
+  const cy = Math.max(0, Math.min(full.height - 1, iy));
+  const cw = Math.min(iw, full.width - cx);
+  const ch = Math.min(ih, full.height - cy);
+  const cropped = img.crop({ x: cx, y: cy, width: cw, height: ch });
+  const jpeg = cropped.toJPEG(neoConfig().vision.jpegQuality);
+  const sz = cropped.getSize();
+  return { data: jpeg.toString("base64"), w: sz.width, h: sz.height };
+}
+
 export function cropScreenshotRegion(
   shot: ScreenshotResult,
   cx: number,

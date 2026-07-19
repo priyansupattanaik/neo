@@ -1,0 +1,22 @@
+const assert = require("node:assert/strict");
+const { spawn } = require("node:child_process");
+const path = require("node:path");
+const installed = path.join(process.env.LOCALAPPDATA || "", "Neo", "runtime", "vad", "Scripts", "python.exe");
+const python = require("node:fs").existsSync(installed) ? installed : "py";
+const child = spawn(python, python === "py" ? ["-3.11", path.join(__dirname, "..", "vad", "silero-worker", "neo_vad_worker.py")] : [path.join(__dirname, "..", "vad", "silero-worker", "neo_vad_worker.py")], { stdio: ["pipe", "pipe", "inherit"] });
+let data = "";
+let done = false;
+child.stdout.on("data", chunk => {
+  if (done) return;
+  data += chunk;
+  if (!data.includes("\n")) return;
+  done = true;
+  const response = JSON.parse(data.trim());
+  assert.equal(response.success, true);
+  assert.equal(typeof response.result.offlineReady, "boolean");
+  if (!response.result.offlineReady) assert.equal(response.result.reason, "runtime_not_installed");
+  child.stdin.write(JSON.stringify({ protocolVersion: 1, requestId: "stop", command: "shutdown", payload: {} }) + "\n");
+  console.log(`PASS VAD worker: explicit offlineReady=${response.result.offlineReady}, no implicit download`);
+});
+child.stdin.write(JSON.stringify({ protocolVersion: 1, requestId: "health", command: "health", payload: {} }) + "\n");
+setTimeout(() => { if (!done) { child.kill(); process.exitCode = 1; } }, 20000).unref();

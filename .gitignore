@@ -4,6 +4,7 @@ out/
 .webpack/
 *.env
 .env.*
+!.env.example
 .dev.vars
 
 # Electron
@@ -30,3 +31,12 @@ Desktop.ini
 # Local Whisper binaries & models (downloaded separately, see docs/voice-and-tts.md)
 bin/
 models/
+.venv-local/
+
+# Generated diagnostics and native build output
+artifacts/
+*.log
+scripts/_*.wav
+scripts/_*.jpg
+**/bin/
+**/obj/

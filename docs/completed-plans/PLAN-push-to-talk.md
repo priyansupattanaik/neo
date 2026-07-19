@@ -15,7 +15,7 @@ Currently the only way to interact is typing in the chat. This adds hands-free v
 ## Current State
 
 What exists:
-- `src/main/hotkey.ts` — global hotkey registration (`Ctrl+Alt+Space`), emits `hotkey:recording-changed` IPC
+- `src/main/hotkey.ts` — global hotkey registration (`Ctrl+Shift+Space`), emits `hotkey:recording-changed` IPC
 - `src/main/audio.ts` — stub, listens for `audio:transcript-ready` IPC
 - `src/preload/index.ts` — `onRecordingChanged` exposed to renderer
 - `src/renderer/overlay/index.html` — recording indicator UI (red dot + "Listening...")
@@ -31,7 +31,7 @@ What's missing:
 ## Architecture
 
 ```
-User presses Ctrl+Alt+Space
+User presses Ctrl+Shift+Space
   │
   ├─ Main: HotkeyManager detects keydown
   │   └─ Sends 'hotkey:recording-changed' (true) to renderer
@@ -45,7 +45,7 @@ User presses Ctrl+Alt+Space
   │   ├─ If streaming provider (AssemblyAI): forward chunks in real-time
   │   └─ If batch provider (OpenAI Whisper): buffer chunks
   │
-User releases Ctrl+Alt+Space
+User releases Ctrl+Shift+Space
   │
   ├─ Main: HotkeyManager detects keyup
   │   └─ Sends 'hotkey:recording-changed' (false) to renderer

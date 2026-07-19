@@ -10,7 +10,7 @@
 
 Currently screenshots are captured when `processQuery()` is called. For push-to-talk, this should happen at key *release* (when the user stops speaking), not key *press* (when they start). The screen state 2-5 seconds after pressing is more relevant to what the user is asking about.
 
-Credit: [m13v from Mediar AI](https://github.com/farzaa/clicky/issues/26#issuecomment-) shared this insight from their macOS implementation.
+Credit: historical upstream discussion; see `NOTICE` for attribution.
 
 ## Tasks
 
