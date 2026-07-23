@@ -1,9 +1,9 @@
 /**
- * Hold circle modifier *alone* (default: Alt) and draw a brush around UI —
- * release to explain. Neo-style region gesture.
+ * Hold circle key *alone* (default: CapsLock, left pinky) and draw a brush —
+ * release to explain.
  *
- * Does not arm while Ctrl+Shift (PTT) or other chords are held, and pauses
- * entirely while voice recording is active.
+ * Does not arm while Ctrl/Shift/Alt/Win are held (PTT/dictation safe), and
+ * pauses entirely while voice recording is active.
  */
 import { BrowserWindow, screen } from "electron";
 import { neoConfig } from "../config/neo-config";
@@ -282,6 +282,9 @@ function modifierLabel(vk: number): string {
   if (vk === 0x11) return "Ctrl";
   if (vk === 0x12) return "Alt";
   if (vk === 0x10) return "Shift";
+  if (vk === 0x13) return "Pause";
   if (vk === 0x14) return "CapsLock";
+  if (vk === 0x91) return "ScrollLock";
+  if (vk === 0x5b || vk === 0x5c) return "Win";
   return `key 0x${vk.toString(16)}`;
 }

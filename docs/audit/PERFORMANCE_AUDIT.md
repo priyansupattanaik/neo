@@ -15,14 +15,14 @@
 | Cursor buddy 16ms setBounds | `index.ts` interval | Continuous main-process work |
 | Circle key monitor + brush poll ~16–20ms | `key-monitor`, `circle-explain` | Always-on when feature on |
 | Agency final + per-step UIA observe | `runtime.ts` | Extra scans |
-| Fish sequential sentence synthesis | `fish-audio.ts` split stream | Multiple network RTTs |
+| Cartesia network RTT | `cartesia.ts` | Single request per speak |
 | Memory FTS + context on every query | companion processQuery | +latency even with 180ms cap |
 
 ## Medium
 
 | Issue | Evidence |
 |-------|----------|
-| Kokoro worker lifecycle on boot | `index.ts` import stopKokoroWorker |
+| (removed) | Former Kokoro worker no longer in tree |
 | Large chat HTML single file | rerender whole DOM messages |
 | `broadcastStage` to all windows | companion |
 | Refine up to 2 crops sequential AI | companion refine |
@@ -42,7 +42,7 @@
 ## Memory leak risks
 
 - Temp files mostly unlinked  
-- Fish play timeout listeners removed  
+- Cartesia-only TTS; no multi-provider chain  
 - Long-lived intervals (buddy, circle) if not cleared on quit — `will-quit` handlers exist for workers  
 
 ## Ranking summary

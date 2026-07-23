@@ -1,5 +1,7 @@
 # Worklog
 
+> **Current TTS (post-2026-07):** Cartesia only — Fish/Kokoro/SAPI multi-provider paths were removed from `src/services/tts/`. Entries below are historical.
+
 ## 2026-07-11 - Phase 0 baseline
 
 - Hypothesis: audio is degraded before STT by renderer-dependent startup, lossy intermediate encoding, and unchecked sample-rate/channel assumptions.

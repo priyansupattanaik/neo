@@ -1,6 +1,6 @@
 # Optional provider gateway
 
-Neo does not include or require a proxy server. Local UI Automation, OCR, STT/VAD, planning, memory, pointer actions, and Windows SAPI work without one.
+Neo does not include or require a proxy server. Local UI Automation, OCR, STT/VAD, planning, memory, and pointer actions work without one. Cartesia TTS requires outbound HTTPS when voice is enabled.
 
 If an organization enables optional cloud providers, credentials are read from `.env`. A managed gateway can be introduced only if it implements the exact provider API expected by the selected adapter and preserves TLS, authentication, request limits, redaction, and audit requirements.
 

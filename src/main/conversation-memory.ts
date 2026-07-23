@@ -98,23 +98,25 @@ export class ConversationMemory {
   async recallForQuery(query: string): Promise<string> {
     const snap = this.context;
     const parts: string[] = [];
-    if (snap?.summary?.trim()) parts.push(`Session summary: ${snap.summary.trim()}`);
+    if (snap?.summary?.trim()) {
+      parts.push(`Session notes:\n${snap.summary.trim().slice(0, 1200)}`);
+    }
     if (snap?.entities?.length) {
       const ents = snap.entities
-        .slice(0, 12)
-        .map((e) => `${e.normalizedName}=${e.value}`)
-        .join("; ");
-      if (ents) parts.push(`Known facts: ${ents}`);
+        .slice(0, 16)
+        .map((e) => `- ${e.normalizedName}: ${e.value}`)
+        .join("\n");
+      if (ents) parts.push(`Known facts (prefer these when relevant):\n${ents}`);
     }
     const hits = await this.search(query);
     if (hits.length) {
       const lines = hits
         .slice(0, neoConfig().memory.searchLimit)
-        .map((h) => `${h.role}: ${h.content.slice(0, 400)}`)
+        .map((h) => `- ${h.role}: ${h.content.slice(0, 280)}`)
         .join("\n");
-      parts.push(`Relevant past turns:\n${lines}`);
+      parts.push(`Related past turns:\n${lines}`);
     }
-    return parts.join("\n\n").slice(0, 6000);
+    return parts.join("\n\n").slice(0, 4500);
   }
 
   async beginTask(originalRequest: string): Promise<string | null> {

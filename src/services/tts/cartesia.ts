@@ -8,7 +8,7 @@ import { DEFAULT_CARTESIA_FEMALE_VOICE_ID } from "../../main/settings";
 const SAMPLE_RATE = 44100;
 
 /**
- * Optional Cartesia Sonic TTS; never used as Neo identity.
+ * Cartesia Sonic TTS — Neo's only speech provider.
  *
  * Note: Cartesia often returns a "streaming" WAV where the RIFF size is
  * 0xFFFFFFFF. Windows System.Media.SoundPlayer rejects that as invalid.
@@ -39,8 +39,9 @@ export class CartesiaTTS implements TTSProvider {
     if (!clean) return;
 
     if (!this.apiKey) {
-      // Let ChainedTTS fall through to local/SAPI instead of hard-failing voice
-      throw new Error("Cartesia API key missing");
+      throw new Error(
+        "Cartesia API key missing. Set CARTESIA_API_KEY in project .env"
+      );
     }
 
     this.abortController = new AbortController();
@@ -77,11 +78,11 @@ export class CartesiaTTS implements TTSProvider {
       });
 
       if (!response.ok) {
-        // Fallback: try wav container if raw rejected
+        // Same Cartesia endpoint; alternate container only when raw is rejected
         const errText = await response.text();
         if (response.status === 400 || response.status === 422) {
           console.warn(
-            `[TTS/Cartesia] raw format rejected (${response.status}), retrying wav…`
+            `[TTS/Cartesia] raw format rejected (${response.status}), retrying wav container…`
           );
           return await this.speakWithWavContainer(clean);
         }
@@ -104,16 +105,11 @@ export class CartesiaTTS implements TTSProvider {
     } catch (err) {
       if (this.stopped) return;
       if (err instanceof Error && err.name === "AbortError") return;
-      // Warn only — ChainedTTS will fall through to Kokoro/SAPI
-      console.warn(
-        "[TTS/Cartesia] failed (will fall back):",
-        err instanceof Error ? err.message : err
-      );
       throw err instanceof Error ? err : new Error(String(err));
     }
   }
 
-  /** Retry path when raw is unsupported — fix streaming WAV header. */
+  /** Cartesia WAV container when raw PCM is unsupported by the API. */
   private async speakWithWavContainer(clean: string): Promise<void> {
     const response = await fetch("https://api.cartesia.ai/tts/bytes", {
       method: "POST",
@@ -205,7 +201,7 @@ export class CartesiaTTS implements TTSProvider {
             return;
           }
           if (error && !error.killed) {
-            // Last resort: SoundPlayer on the fixed WAV
+            // Same Cartesia WAV; alternate Windows player only
             this.playWithSoundPlayer(tmpFile, wav)
               .then(resolve)
               .catch(reject);

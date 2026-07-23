@@ -127,7 +127,7 @@ export const CREW_AGENTS: CrewAgentDef[] = [
     name: "SpeakAgent",
     role: "Speak a short natural answer after action",
     responsibilities: [
-      "TTS via configured provider (edge/local/cartesia…)",
+      "TTS via Cartesia only",
       "Keep spoken text concise; full text stays in chat",
     ],
     constraints: ["Must not block forever on TTS failure — fall back"],
@@ -161,7 +161,7 @@ export function stageLabel(stage: CrewStage, intent?: AgentIntent): string {
     case "act":
       return "Acting…";
     case "speak":
-      return "Answering…";
+      return "Neo · Answering…";
     case "done":
       return "";
     case "error":

@@ -9,6 +9,8 @@ import {
   RememberedEntity,
   stripPointTags,
   isBrokenVisionAnswer,
+  humanizeCompanionAnswer,
+  NEO_COMPANION_PERSONA,
   GroundedResponse,
 } from "../services/nvidia-nim";
 import type { ScreenshotResult } from "./screenshot";
@@ -150,18 +152,25 @@ export class CompanionManager {
   }
 
   private async rememberTurn(user: string, assistant: string): Promise<void> {
+    const safeAssistant = humanizeCompanionAnswer(assistant) || assistant;
     this.conversationHistory.push({ role: "user", content: user });
-    this.conversationHistory.push({ role: "assistant", content: assistant });
+    this.conversationHistory.push({ role: "assistant", content: safeAssistant });
     this.conversationHistory = this.conversationHistory.slice(-48);
     try {
-      await this.durableMemory.record(user, assistant);
-      const fact = extractUserFact(user);
-      if (fact) await this.durableMemory.upsertEntity(fact.name, fact.type, fact.value, 0.9);
-      if (this.turnCounter > 0 && this.turnCounter % 6 === 0) {
+      await this.durableMemory.record(user, safeAssistant);
+      for (const fact of extractUserFacts(user)) {
+        await this.durableMemory.upsertEntity(fact.name, fact.type, fact.value, 0.9);
+      }
+      if (this.turnCounter > 0 && this.turnCounter % 4 === 0) {
         const summary = buildDeterministicSummary(this.conversationHistory);
         if (summary) void this.durableMemory.updateSummary(summary).catch(error => console.warn("[Neo] Could not update session summary:", error));
       }
     } catch (error) { console.warn("[Neo] Could not persist conversation turn:", error instanceof Error ? error.message : error); }
+  }
+
+  /** Polish every outbound answer once (chat + TTS share the same text). */
+  private polishAnswer(answer: string): string {
+    return humanizeCompanionAnswer(answer) || answer.trim();
   }
   /**
    * Process a user query through the multi-agent crew.
@@ -179,17 +188,26 @@ export class CompanionManager {
     if (!trimmed) {
       return "I didn't catch that — try again.";
     }
-    // Semantic FTS recall — short timeout (latency); empty if slow
+    // Semantic FTS recall — bounded wait; empty if slow
     const memoryRecall = await Promise.race([
       this.durableMemory.recallForQuery(trimmed).catch(() => ""),
-      new Promise<string>((resolve) => setTimeout(() => resolve(""), 180)),
+      new Promise<string>((resolve) => setTimeout(() => resolve(""), 420)),
     ]);
     if (this.pendingClarification && /^(?:yes|continue|proceed|do that|open it|next)$/i.test(trimmed)) {
       trimmed = this.pendingClarification.resumeCommand;
       this.pendingClarification = null;
     } else if (this.pendingClarification && /^(?:no|stop|cancel)$/i.test(trimmed)) {
       this.pendingClarification = null;
-      const answer = "Okay, I stopped that task.";
+      const answer = "Okay — stopped.";
+      await this.rememberTurn(trimmed, answer);
+      return (await this.finishWithSpeech(answer)).answer;
+    }
+
+    // Instant fact acknowledgements (no vision)
+    const learned = extractUserFacts(trimmed);
+    if (learned.length && /^(?:remember|actually|my\s|call me|i prefer|i like)/i.test(trimmed)) {
+      const bits = learned.map((f) => `${f.name} is ${f.value}`).join("; ");
+      const answer = this.polishAnswer(`Got it — I'll remember that ${bits}.`);
       await this.rememberTurn(trimmed, answer);
       return (await this.finishWithSpeech(answer)).answer;
     }
@@ -197,7 +215,7 @@ export class CompanionManager {
     // Identity is local, instant, and independent of a vision provider.
     if (/\b(who are you|what(?:'s| is) your name|tell me your name)\b/i.test(trimmed)) {
       const answer =
-        "I'm Neo — your personal screen companion. I watch the desktop with you, circle-and-explain anything you highlight, point at controls, and run multi-step tasks on my own when you ask. Think of me as Jarvis for Windows.";
+        "I'm Neo — your desktop companion. I can see your screen, explain what you circle, point at controls, and run multi-step tasks when you ask.";
       await this.rememberTurn(trimmed, answer);
       const spoken = await this.finishWithSpeech(answer);
       return spoken.answer;
@@ -240,7 +258,7 @@ export class CompanionManager {
       isMultiStepCommand(trimmed) ||
       planPreview.multi;
 
-    // Consult-mode Agency agent: text advice only (never OS control)
+    // Text conversation (no screen capture): consult persona OR Neo chat with memory
     if (
       !useExecutor &&
       intentResult.intent === "chat" &&
@@ -250,29 +268,64 @@ export class CompanionManager {
       if (consult?.mode === "consult" && consult.systemPrompt) {
         if (!this.canUseCloud()) {
           const answer =
-            `Active agent: ${consult.name}. Cloud chat is required for consult personas. ` +
-            `Desktop commands still work offline via Neo runtime. Or set NVIDIA/GROQ keys in .env.`;
+            `${consult.name} needs a cloud chat key (NVIDIA/GROQ in .env). Desktop open/click/type still work.`;
           await this.rememberTurn(trimmed, answer);
           return (await this.finishWithSpeech(answer)).answer;
         }
         this.broadcastStage("thinking", `${consult.name}…`);
         try {
           const answer = await this.getAI().textChat({
-            system: consult.systemPrompt,
+            system: `${consult.systemPrompt}\n\n${NEO_COMPANION_PERSONA}`,
             user: trimmed,
-            history: this.conversationHistory.slice(-8),
+            history: this.conversationHistory.slice(-10),
+            memoryContext: memoryRecall,
           });
           const safe =
-            (answer || "").trim() ||
-            `${consult.name} had nothing to add. Try a more specific question.`;
+            this.polishAnswer(answer) ||
+            `${consult.name} didn't have more to add — try a sharper question.`;
           await this.rememberTurn(trimmed, safe);
           return (await this.finishWithSpeech(safe)).answer;
         } catch (error) {
           const msg = error instanceof Error ? error.message : String(error);
-          const answer = `Consult agent failed (${msg}). Desktop runtime is still available for open/click/type.`;
+          const answer = `That consult step failed (${msg.slice(0, 80)}). I can still open, click, or type for you.`;
           await this.rememberTurn(trimmed, answer);
           return (await this.finishWithSpeech(answer)).answer;
         }
+      }
+
+      // Pure Neo chat — human voice + memory, no unnecessary screenshot
+      if (this.canUseCloud()) {
+        this.broadcastStage("thinking", stageLabel("intent", "chat"));
+        try {
+          const answer = await this.getAI().textChat({
+            system:
+              NEO_COMPANION_PERSONA +
+              "\nYou are chatting without a fresh screenshot unless they ask about the screen. " +
+              "If they ask what's on screen, say you'll look — they can also circle a region. " +
+              "Keep answers short and human. Use MEMORY only when it helps.",
+            user: trimmed,
+            history: this.conversationHistory.slice(-12),
+            memoryContext: memoryRecall,
+            maxTokens: 380,
+          });
+          const safe =
+            this.polishAnswer(answer) ||
+            "I'm here — ask me to open something, click a control, or look at your screen.";
+          await this.rememberTurn(trimmed, safe);
+          return (await this.finishWithSpeech(safe)).answer;
+        } catch (error) {
+          logCrewAgent(
+            "Speak",
+            `chat path failed: ${error instanceof Error ? error.message : error}`
+          );
+          // Fall through to vision path only if they might mean the screen
+        }
+      } else {
+        const answer =
+          "I'm online for desktop actions (open, click, type, circle-explain). " +
+          "For free-form chat, set a cloud key in .env — or just tell me what to do on your screen.";
+        await this.rememberTurn(trimmed, answer);
+        return (await this.finishWithSpeech(answer)).answer;
       }
     }
 
@@ -464,13 +517,10 @@ export class CompanionManager {
       }
 
       const uiaCatalog = formatUiaForPrompt(uia.elements, 90);
-      // Recent turns + FTS semantic hits (backend memory — not shown in chat UI)
-      const historyForModel: ConversationEntry[] = [
-        ...(memoryRecall
-          ? [{ role: "user" as const, content: `[Memory recall]\n${memoryRecall}` }, { role: "assistant" as const, content: "I'll use those past facts when relevant." }]
-          : []),
-        ...this.conversationHistory.slice(-history.maxConversationTurns * 2),
-      ];
+      // Real turns only — durable memory is injected as memoryContext (not fake chat)
+      const historyForModel: ConversationEntry[] = this.conversationHistory
+        .filter((h) => !isBrokenVisionAnswer(h.content))
+        .slice(-history.maxConversationTurns * 2);
 
       // --- Agent 2: PerceiveAgent ---
       this.broadcastStage("querying", stageLabel("perceive", intentResult.intent));
@@ -534,8 +584,9 @@ export class CompanionManager {
               transcript: trimmed,
               screenshots,
               cursorOnScreens,
-              conversationHistory: historyForModel.filter((h) => !isBrokenVisionAnswer(h.content)),
+              conversationHistory: historyForModel,
               entityMemory: this.entityMemory,
+              memoryContext: memoryRecall,
               intent: "describe",
               uiaCatalog,
               uiaCount: uia.elements.length,
@@ -577,10 +628,9 @@ export class CompanionManager {
             transcript: trimmed,
             screenshots,
             cursorOnScreens,
-            conversationHistory: historyForModel.filter(
-              (h) => !isBrokenVisionAnswer(h.content)
-            ),
+            conversationHistory: historyForModel,
             entityMemory: this.entityMemory,
+            memoryContext: memoryRecall,
             intent:
               intentResult.intent === "task" || intentResult.intent === "chat"
                 ? intentResult.intent === "chat"
@@ -647,8 +697,9 @@ export class CompanionManager {
         `answer: ${(grounded!.answer || "").slice(0, 160)}`
       );
 
-      let answer =
-        (grounded!.answer || stripPointTags(grounded!.rawText) || "").trim();
+      let answer = this.polishAnswer(
+        grounded!.answer || stripPointTags(grounded!.rawText) || ""
+      );
 
       if (!answer || isBrokenVisionAnswer(answer)) {
         if (intentResult.intent === "describe") {
@@ -919,7 +970,8 @@ export class CompanionManager {
   private async finishWithSpeech(
     answer: string
   ): Promise<{ answer: string; speaking: boolean }> {
-    return speakAnswer(answer, {
+    const polished = this.polishAnswer(answer);
+    return speakAnswer(polished, {
       ttsEnabled: this.settings.get("ttsEnabled"),
       settings: this.settings,
       broadcastStage: (stage, label) => this.broadcastStage(stage, label),
@@ -1114,47 +1166,106 @@ function intentLabel(intent: AgentIntent): string {
 function defaultAnswer(
   status: string
 ): string {
-  if (status === "not_found") return "I couldn't find that on your screen right now.";
+  if (status === "not_found") return "I don't see that on screen right now — can you point me at it?";
   if (status === "ambiguous")
-    return "A few things could match — can you be more specific?";
-  if (status === "describe") return "I can see your screen, but the description came back empty.";
-  return "I looked at your screen but couldn't form a clear answer.";
+    return "A few things could match — which one do you mean?";
+  if (status === "describe") return "I can see the desktop, but the description came back empty.";
+  return "Hmm — I couldn't form a clear answer from that view.";
 }
 
-/** Human teaching line: what control + why it matches the ask. */
+/** Warm, short act line — never robotic “because it best matches”. */
 function explainClickWhy(
   query: string,
   el: UiaElement,
   intent: AgentIntent
 ): string {
   const name = (el.name || el.type || "control").trim();
-  const type = el.type || "control";
   if (intent === "find") {
-    return `“${name}” is here — it's a ${type} that matches “${query}”.`;
+    return `There — “${name}” is right here.`;
   }
   if (/\bclose\b/i.test(query)) {
-    return `Closing via “${name}” (${type}), which is the close control for your request.`;
+    return `Closing “${name}” for you.`;
   }
   if (intent === "click") {
-    return `Clicking “${name}” (${type}) because it best matches “${query}”.`;
+    return `Tapping “${name}”.`;
   }
-  return `Focusing “${name}” (${type}) for “${query}”.`;
+  return `Looking at “${name}”.`;
 }
 
-export function extractUserFact(text: string): { name: string; type: string; value: string } | null {
-  const match = text.trim().match(/^(?:actually[, ]+|remember that\s+)?my\s+([a-z][a-z0-9 _-]{0,60}?)\s+is\s+(.{1,500})$/i);
-  if (!match) return null;
-  const name = match[1].trim().toLowerCase();
-  const value = match[2].trim().replace(/[.!?]+$/, "");
-  if (!name || !value || /(?:api[\s_-]?key|token|password|secret)/i.test(name)) return null;
-  return { name, type: "user_fact", value };
+export type UserFact = { name: string; type: string; value: string };
+
+function isSensitiveFactName(name: string): boolean {
+  return /(?:api[\s_-]?key|token|password|secret|ssn|credit\s*card)/i.test(name);
+}
+
+/** Collect durable user facts from a single utterance (may be multiple). */
+export function extractUserFacts(text: string): UserFact[] {
+  const t = (text || "").trim();
+  if (!t) return [];
+  const out: UserFact[] = [];
+  const push = (name: string, value: string, type = "user_fact") => {
+    const n = name.trim().toLowerCase().replace(/\s+/g, " ");
+    const v = value.trim().replace(/[.!?]+$/, "");
+    if (!n || !v || isSensitiveFactName(n) || v.length > 500) return;
+    if (!out.some((f) => f.name === n && f.value === v)) {
+      out.push({ name: n, type, value: v });
+    }
+  };
+
+  let m = t.match(/^(?:please\s+)?call me\s+([a-z][a-z0-9 _'-]{0,40})$/i);
+  if (m) push("name", m[1], "user_name");
+
+  m = t.match(/^my name is\s+([a-z][a-z0-9 _'-]{0,40})$/i);
+  if (m) push("name", m[1], "user_name");
+
+  m = t.match(
+    /^(?:actually[, ]+|remember(?:\s+that)?\s+)?my\s+([a-z][a-z0-9 _-]{0,60}?)\s+is\s+(.{1,500})$/i
+  );
+  if (m) {
+    const key = m[1].trim().toLowerCase();
+    if (key === "name") push("name", m[2], "user_name");
+    else push(m[1], m[2]);
+  }
+
+  m = t.match(
+    /^i (?:prefer|like|want)\s+(.{1,200}?)(?:\s+for\s+(.{1,80}))?$/i
+  );
+  if (m) {
+    if (m[2]) push(m[2], m[1], "user_preference");
+    else push("preference", m[1], "user_preference");
+  }
+
+  m = t.match(/^remember(?:\s+that)?\s+(.{3,400})$/i);
+  if (m && !out.length) {
+    const body = m[1].trim();
+    const is = body.match(/^([a-z][a-z0-9 _-]{0,60}?)\s+is\s+(.{1,400})$/i);
+    if (is) push(is[1], is[2]);
+    else push("note", body, "user_note");
+  }
+
+  return out;
+}
+
+/** Back-compat single-fact helper used by verify scripts. */
+export function extractUserFact(text: string): UserFact | null {
+  return extractUserFacts(text)[0] || null;
 }
 
 export function buildDeterministicSummary(history: ConversationEntry[]): string {
-  const important = history.filter(entry => entry.role === "user" && /\b(?:remember|prefer|must|should|do not|don't|actually|my\s+.+\s+is)\b/i.test(entry.content)).slice(-12);
+  const important = history
+    .filter(
+      (entry) =>
+        entry.role === "user" &&
+        /\b(?:remember|prefer|must|should|do not|don't|actually|my\s+.+\s+is|call me|my name is|i like|i want)\b/i.test(
+          entry.content
+        )
+    )
+    .slice(-16);
   if (!important.length) return "";
-  return `User commitments and corrections:\n${important.map(entry => `- ${String(redactForLog(entry.content)).slice(0, 500)}`).join("\n")}`.slice(0, 8_000);
- }
+  return `What they care about (prefer these over guesses):\n${important
+    .map((entry) => `- ${String(redactForLog(entry.content)).slice(0, 500)}`)
+    .join("\n")}`.slice(0, 8_000);
+}
 export function externalConversationHistory<T>(history: T[], enabled: boolean): T[] {
   return enabled ? [...history] : [];
 }

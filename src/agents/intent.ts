@@ -57,7 +57,7 @@ export function classifyIntent(transcript: string): IntentResult {
     };
   }
 
-  // Multi-step / compound desktop workflows — single source: planner.isMultiStepCommand
+  // Multi-step / compound desktop workflows — before single-verb open/click
   if (isMultiStepCommand(t)) {
     return {
       intent: "task",
@@ -75,12 +75,12 @@ export function classifyIntent(transcript: string): IntentResult {
     };
   }
 
-  // Single open / play / search often needs act path
+  // Single open / play / search often needs act path (not multi — already handled)
   if (/\b(open|launch|start|play)\b/i.test(t)) {
     return {
-      intent: "click",
+      intent: "task",
       wantsClick: true,
-      reason: "open/play action",
+      reason: "open/play action (executor path)",
     };
   }
 

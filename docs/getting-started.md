@@ -1,6 +1,6 @@
 # Getting started
 
-Neo is a Windows-native, local-first agentic cursor. No API key is required for UI Automation, pointer actions, memory, microphone capture, local STT/VAD/planning, or Windows SAPI speech.
+Neo is a Windows-native, local-first agentic cursor. No API key is required for UI Automation, pointer actions, memory, microphone capture, or local STT/VAD/planning. Spoken replies need `CARTESIA_API_KEY` (Cartesia is the only TTS provider).
 
 ## Run from source
 
@@ -28,9 +28,9 @@ Local runtimes and models are explicit per-user installations under `%LOCALAPPDA
 
 | Control | Action |
 | --- | --- |
-| `Ctrl+Shift+Space` | Push-to-talk |
-| `Ctrl+Alt+D` | Dictate into the focused field |
-| Hold Alt, circle, release | Explain or answer the circled region |
+| `Ctrl+Shift+Space` | Push-to-talk (toggle, left hand) |
+| `Ctrl+Shift+Enter` | Dictate into the focused field |
+| Hold CapsLock, draw, release | Explain the circled region |
 | Tray click | Open Chat |
 
 Try:

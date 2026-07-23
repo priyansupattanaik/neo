@@ -43,7 +43,7 @@ Understanding the problem (read it fully and trace the real flow before picking 
 - Agency roster (consult personas + runtime crew): `src/agents/agency/` (curated; not full agency-agents tree)
 - Cursor/pointer: `src/main/pointer.ts`, adaptive buddy in `src/main/index.ts`, `src/renderer/companion-cursor/`
 - Native: `src/main/native-core.ts` (priority queue + PID pipe `neo-wincore-v1-<pid>`)
-- STT/TTS: `src/services/transcription/`, `src/services/tts/` (Fish → Kokoro → SAPI → PS)
+- STT/TTS: `src/services/transcription/`, `src/services/tts/` (Cartesia only — `cartesia.ts` + `interface.ts` + `text-cleanup.ts`)
 - Config: `src/config/neo-config.ts`, `.env` (secrets only)
 - Maturity: `npm run verify:maturity` · audit: `docs/audit/NEO_EXECUTIVE_REPORT.md`
 - Architecture notes: `CLAUDE.md` (partially outdated brand names — prefer this file + `src/`)

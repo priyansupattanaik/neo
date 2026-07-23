@@ -1,11 +1,10 @@
 /**
- * Speak agent — async TTS so chat text returns immediately.
- * Fish → Kokoro → SAPI chain lives in createTTSProvider.
+ * Speak agent — async Cartesia TTS so chat text returns immediately.
+ * Failures surface as stage errors; no alternate provider.
  */
 import { SettingsStore } from "./settings";
 import { createTTSProvider } from "../services/tts/interface";
 import { cleanSpeechText } from "../services/tts/text-cleanup";
-import { stageLabel } from "../agents/crew";
 
 export type SpeechBroadcast = (stage: string, label: string) => void;
 
@@ -22,12 +21,13 @@ export async function finishWithSpeech(
   }
 ): Promise<{ answer: string; speaking: boolean }> {
   if (opts.ttsEnabled && answer) {
-    opts.broadcastStage("speaking", stageLabel("speak"));
+    // Overlay/chat show green “Neo · Answering…” indicator for the whole speak path
+    opts.broadcastStage("speaking", "Neo · Answering…");
     const speakText = cleanSpeechText(answer, 420);
     void (async () => {
       try {
         const tts = createTTSProvider(opts.settings);
-        await tts.speak(speakText, { latency: "balanced" });
+        await tts.speak(speakText);
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         opts.broadcastStage("error", msg.slice(0, 120));

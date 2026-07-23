@@ -32,7 +32,7 @@ User: "Open D: and folder Migration"
        Act runs open_path / click_uia
        Perceive observes UIA after each step
        Recover if soft-fail
-  → Speak (Fish Audio)
+  → Speak (Cartesia TTS only)
 ```
 
 ## Consult path (advice only — no mouse)
@@ -47,13 +47,13 @@ These use LLM system prompts. They **cannot** click or open apps.
 
 - Marketing / Salesforce / game personas from the full Agency repo are **not** installed  
 - Consult agents never call `tools.ts`  
-- No robotic SAPI voice fallback when Fish is configured — Fish only  
+- TTS is **Cartesia only** — no alternate speech providers  
 
 ## Related folders
 
 | Path | Role |
 |------|------|
 | `src/main/` | Electron main, UIA, audio, pointer, companion |
-| `src/services/tts/` | **Fish Audio** speech only (`fish-audio.ts`, `interface.ts`) |
+| `src/services/tts/` | **Cartesia** only (`cartesia.ts`, `interface.ts`, `text-cleanup.ts`) |
 | `src/services/transcription/` | STT providers |
 | `native/Neo.WinCore/` | .NET helper: UIA, mic, memory SQLite |

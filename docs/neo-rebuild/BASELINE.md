@@ -50,7 +50,7 @@ The browser is not required to grant a 16 kHz decode context, and the implementa
 
 - Vision/planning: NVIDIA NIM and Groq adapters are the implemented AI path; at least one key is currently expected for screen AI.
 - STT: Groq, AssemblyAI, OpenAI, and a per-request `whisper.cpp` CLI adapter exist. Provider selection can silently prefer Groq when keyed.
-- TTS: Cartesia is hard-wired in the current companion response path; other provider implementations exist but are not the active orchestration path.
+- TTS: Cartesia is the only provider (`src/services/tts/{cartesia,interface,text-cleanup}.ts`). No multi-provider implementations remain.
 - Memory: six recent user/assistant pairs are held in process memory; there is no durable session database.
 
 ## PowerShell hot paths
@@ -68,7 +68,7 @@ PowerShell is launched for key monitoring, UIA, OCR, Win32 cursor/input helpers,
 | Silence gate rejects quiet speech | RMS `< 0.008` aborts without VAD | Confirmed in source |
 | Dictation is not an independent capture path | dictation notification has no renderer handler found in the current chat capture block | Requires runtime reproduction |
 | Unverified coordinate actions remain possible | `NEO_UIA_ONLY_ACTIONS` example default is false | Confirmed in configuration |
-| Required local-first stack absent | no native helper, warmed Faster-Whisper worker, SQLite memory, llama.cpp lifecycle, or Kokoro worker | Confirmed by repository inventory |
+| Optional local STT/planner assets may be absent | Faster-Whisper / llama.cpp not always installed; TTS remains Cartesia | Confirmed by repository inventory |
 
 ## Phase 0 exit status
 

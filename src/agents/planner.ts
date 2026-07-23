@@ -76,15 +76,28 @@ const VERB =
 export function isMultiStepCommand(text: string): boolean {
   const t = text.trim();
   if (!t) return false;
-  if (/\b(then|after that|and then|next|afterwards|followed by)\b/i.test(t)) {
+  if (
+    /\b(then|after that|and then|next|afterwards|followed by|first\b.+\bthen\b|step\s*\d)\b/i.test(
+      t
+    )
+  ) {
     return true;
   }
-  const verbs = t.match(
-    new RegExp(VERB.source, "gi")
-  );
+  if (/\b(do (?:both|all|these|the following)|multiple things|one after (?:the )?other)\b/i.test(t)) {
+    return true;
+  }
+  const verbs = t.match(new RegExp(VERB.source, "gi"));
   if (verbs && verbs.length >= 2) return true;
-  // open X and Y (second verb optional but "and" + action noun)
-  if (/\b(open|launch|start)\b/i.test(t) && /\band\b/i.test(t) && VERB.test(t.replace(/\b(open|launch|start)\b/i, ""))) {
+  // open X and Y / open X and type …
+  if (
+    /\b(open|launch|start)\b/i.test(t) &&
+    /\band\b/i.test(t) &&
+    VERB.test(t.replace(/\b(open|launch|start)\b/i, " "))
+  ) {
+    return true;
+  }
+  // "type hello and press enter" / "click save and close"
+  if (verbs && verbs.length >= 1 && /\band\b/i.test(t) && VERB.test(t.split(/\band\b/i).slice(1).join(" and "))) {
     return true;
   }
   if ((t.match(/,/g) || []).length >= 1 && verbs && verbs.length >= 2) return true;
@@ -188,30 +201,61 @@ export function planTaskHeuristic(transcript: string): TaskPlan {
   }
 
   // Insert wait_for window after each open (if not already present)
-  const withWaits = interleaveWaits(steps);
+  let withWaits = interleaveWaits(steps);
+  let actionSteps = withWaits.filter((s) => s.op !== "wait_for");
 
-  const actionSteps = withWaits.filter((s) => s.op !== "wait_for");
+  // Multi utterance but only one action step — force second pass on and-split
+  if (isMultiStepCommand(raw) && actionSteps.length < 2) {
+    const aggressive = splitIntoClauses(raw);
+    if (aggressive.length >= 2) {
+      const rebuilt: PlanStep[] = [];
+      let rid = 1;
+      let a = lastApp;
+      let s = lastSite;
+      for (const clause of aggressive) {
+        const built = clauseToSteps(clause, {
+          lastApp: a,
+          lastSite: s,
+          fullUtterance: raw,
+        });
+        for (const st of built.steps) rebuilt.push({ ...st, id: rid++ });
+        if (built.app) a = built.app;
+        if (built.site) s = built.site;
+      }
+      if (rebuilt.length > steps.length) {
+        withWaits = interleaveWaits(rebuilt);
+        actionSteps = withWaits.filter((st) => st.op !== "wait_for");
+      }
+    }
+  }
+
+  const multi = actionSteps.length >= 2 || isMultiStepCommand(raw);
   return {
-    multi: actionSteps.length >= 2 || isMultiStepCommand(raw),
-    useExecutor: true,
+    multi,
+    useExecutor: multi || actionSteps.length >= 1 && isMultiStepCommand(raw),
     steps: renumber(withWaits),
-    reason: "generic multi-step plan",
+    reason:
+      actionSteps.length >= 2
+        ? "generic multi-step plan"
+        : multi
+          ? "multi-step markers with thin plan"
+          : "generic multi-step plan",
   };
 }
 
 // --- clause parsing -------------------------------------------------------
 
 function splitIntoClauses(raw: string): string[] {
-  // Prefer explicit sequence markers
+  // Prefer explicit sequence markers (include "first … then" leftovers as then-splits)
   let parts = raw
+    .replace(/^\s*first\s*,?\s*/i, "")
     .split(
-      /\s*(?:,\s*|\s+then\s+|\s+and\s+then\s+|\s+after\s+that\s+|\s+next\s+|\s+afterwards\s+|\s+followed\s+by\s+)\s*/i
+      /\s*(?:,\s*(?:and\s+)?|\s+then\s+|\s+and\s+then\s+|\s+after\s+that\s+|\s+next\s*,?\s+|\s+afterwards\s+|\s+followed\s+by\s+|\s*;\s*)\s*/i
     )
     .map((s) => s.trim())
     .filter(Boolean);
 
   // "open X and search Y" — split on " and " when right side starts with a verb
-  // Do NOT split on a trailing "open that" / "open it" mid-sentence noise.
   if (parts.length === 1) {
     const andSplit = raw.split(/\s+and\s+/i);
     if (andSplit.length >= 2) {
@@ -224,6 +268,7 @@ function splitIntoClauses(raw: string): string[] {
           );
         const folderContinuation =
           /^(there\s+is|there'?s|a\s+folder|the\s+folder|folder)\b/i.test(piece);
+        // "open notepad and hello" is weak; "open notepad and type hi" is multi
         if (
           startsWithVerb ||
           folderContinuation ||
@@ -236,6 +281,15 @@ function splitIntoClauses(raw: string): string[] {
       }
       if (rebuilt.length > 1) parts = rebuilt.filter(Boolean);
     }
+  }
+
+  // Numbered steps: "1. open notepad 2. type hi"
+  if (parts.length === 1 && /\b1[\).:]\s+\S+/i.test(raw) && /\b2[\).:]\s+\S+/i.test(raw)) {
+    const numbered = raw
+      .split(/\s*(?:\d+[\).:]\s+)/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (numbered.length >= 2) parts = numbered;
   }
 
   return parts.length ? parts : [raw];
@@ -468,10 +522,29 @@ function clauseToSteps(clause: string, ctx: ClauseContext): ClauseResult {
     return { steps, app, site };
   }
 
-  // --- CLICK / PRESS / TAP / SELECT / PLAY / CLOSE ---
-  if (/^\s*(click|press|tap|select|play|close|hit)\b/i.test(c)) {
+  // --- CLOSE window / app ---
+  if (/^\s*close\b/i.test(c)) {
+    const rest = (extractAfterVerb(c, /close/i) || "").trim();
+    // "close" / "close the window" / "close it" → Windows Close control
+    const generic =
+      !rest ||
+      /^(the\s+)?(window|app|application|it|this|that)s?$/i.test(rest);
+    const target = generic
+      ? "Close"
+      : cleanTarget(rest.replace(/^(the\s+)?window\s+(named|called|titled)\s+/i, ""));
+    steps.push({
+      id: 0,
+      op: "click",
+      label: generic ? "Close window" : `Close “${target}”`,
+      target,
+    });
+    return { steps, app, site };
+  }
+
+  // --- CLICK / PRESS / TAP / SELECT / PLAY ---
+  if (/^\s*(click|press|tap|select|play|hit)\b/i.test(c)) {
     const target =
-      extractAfterVerb(c, /click|press|tap|select|play|close|hit/i) || c;
+      extractAfterVerb(c, /click|press|tap|select|play|hit/i) || c;
     const clean = cleanTarget(target);
     steps.push({
       id: 0,

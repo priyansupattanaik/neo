@@ -139,12 +139,23 @@ mustContain(fs.readFileSync(agencyRuntimeJs, "utf8"), "dist/agents/agency/runtim
   "verifyToolPostcondition",
   "planStepsToTools",
 ]);
-const agencyFish = path.join(root, "dist", "services", "tts", "fish-audio.js");
-if (!fs.existsSync(agencyFish)) fail("missing services/tts/fish-audio.js");
-mustContain(fs.readFileSync(agencyFish, "utf8"), "dist/services/tts/fish-audio.js", [
-  "FishAudioTTS",
-  "api.fish.audio",
+const cartesiaJs = path.join(root, "dist", "services", "tts", "cartesia.js");
+if (!fs.existsSync(cartesiaJs)) fail("missing services/tts/cartesia.js");
+mustContain(fs.readFileSync(cartesiaJs, "utf8"), "dist/services/tts/cartesia.js", [
+  "CartesiaTTS",
+  "api.cartesia.ai",
 ]);
+const ttsInterfaceJs = path.join(root, "dist", "services", "tts", "interface.js");
+mustContain(fs.readFileSync(ttsInterfaceJs, "utf8"), "dist/services/tts/interface.js", [
+  "CartesiaTTS",
+  "createTTSProvider",
+]);
+if (fs.readFileSync(ttsInterfaceJs, "utf8").includes("ChainedTTS")) {
+  fail("TTS interface still has ChainedTTS fallback architecture");
+}
+if (fs.existsSync(path.join(root, "dist", "services", "tts", "fish-audio.js"))) {
+  fail("fish-audio.js must be deleted — Cartesia only");
+}
 const reactJs = path.join(root, "dist", "agents", "react.js");
 if (!fs.existsSync(reactJs)) fail("missing react.js (compat shim)");
 mustContain(fs.readFileSync(reactJs, "utf8"), "dist/agents/react.js", [
@@ -186,7 +197,7 @@ mustContain(fs.readFileSync(settingsJs, "utf8"), "dist/main/settings.js", [
   "ENV_ONLY_KEYS",
   "loadDotEnvFile",
   "memoryEnabled",
-  "fishAudioApiKey",
+  "cartesiaApiKey",
 ]);
 const nativeCoreJs = path.join(root, "dist", "main", "native-core.js");
 if (!fs.existsSync(nativeCoreJs)) fail("missing native-core.js");

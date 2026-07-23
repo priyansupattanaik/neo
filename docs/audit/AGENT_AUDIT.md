@@ -12,7 +12,7 @@ processQuery (companion.ts)
   │     soft verify + recovery
   │     optional planNext: localPlanner / planReactNext (LLM)
   ├─ Else UIA fast path / OCR / vision (nvidia-nim / local-vlm)
-  └─ finishWithSpeech → Fish TTS
+  └─ finishWithSpeech → Cartesia TTS
 ```
 
 ## Components

@@ -53,11 +53,18 @@ export class KeyMonitor {
 }
 
 function defaultBlockVks(circleVk: number): number[] {
-  const CTRL = 0x11, SHIFT = 0x10, ALT = 0x12, WIN = 0x5b;
-  if (circleVk === CTRL) return [SHIFT, ALT, WIN];
-  if (circleVk === ALT) return [CTRL, SHIFT, WIN];
-  if (circleVk === SHIFT) return [CTRL, ALT, WIN];
-  return [CTRL, SHIFT, ALT].filter(value => value !== circleVk);
+  const CTRL = 0x11,
+    SHIFT = 0x10,
+    ALT = 0x12,
+    WIN = 0x5b,
+    RWIN = 0x5c;
+  // Always block PTT/dictation modifiers so voice chords never arm circle.
+  const all = [CTRL, SHIFT, ALT, WIN, RWIN];
+  if (circleVk === CTRL) return [SHIFT, ALT, WIN, RWIN];
+  if (circleVk === ALT) return [CTRL, SHIFT, WIN, RWIN];
+  if (circleVk === SHIFT) return [CTRL, ALT, WIN, RWIN];
+  // ScrollLock / Pause / CapsLock / etc.: block all common modifiers
+  return all.filter((value) => value !== circleVk);
 }
 
 export const keyMonitor = new KeyMonitor();

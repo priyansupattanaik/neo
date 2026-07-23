@@ -15,22 +15,17 @@ interface SettingsSchema {
   /** Groq (console.groq.com) — alternate vision. From .env only. */
   groqApiKey: string;
   groqModel: string;
-  /** OpenAI key used only for Whisper / OpenAI TTS. From .env only. */
+  /** OpenAI key used only for Whisper STT. From .env only. */
   openaiApiKey: string;
   assemblyaiApiKey: string;
-  elevenlabsApiKey: string;
+  /** Cartesia Sonic TTS — only speech provider. From .env only. */
   cartesiaApiKey: string;
-  /** Fish Audio TTS — https://fish.audio — from .env only */
-  fishAudioApiKey: string;
-  fishAudioModel: string;
-  fishAudioVoiceId: string;
-  transcriptionProvider: "faster-whisper-local" | "assemblyai" | "openai" | "whisper-local" | "groq";
-  ttsEnabled: boolean;
-  ttsProvider: "elevenlabs" | "openai" | "local" | "cartesia" | "edge" | "winrt" | "fish" | "fish-audio";
-  elevenlabsVoiceId: string;
-  openaiTtsVoice: string;
   cartesiaVoiceId: string;
   cartesiaModelId: string;
+  transcriptionProvider: "faster-whisper-local" | "assemblyai" | "openai" | "whisper-local" | "groq";
+  ttsEnabled: boolean;
+  /** Always Cartesia — only value supported. */
+  ttsProvider: "cartesia";
   pushToTalkHotkey: string;
   dictationHotkey: string;
   alwaysOnTop: boolean;
@@ -50,15 +45,9 @@ const ENV_ONLY_KEYS: Array<keyof SettingsSchema> = [
   "groqModel",
   "openaiApiKey",
   "assemblyaiApiKey",
-  "elevenlabsApiKey",
   "cartesiaApiKey",
   "cartesiaVoiceId",
   "cartesiaModelId",
-  "fishAudioApiKey",
-  "fishAudioModel",
-  "fishAudioVoiceId",
-  "elevenlabsVoiceId",
-  "openaiTtsVoice",
   "transcriptionProvider",
   "ttsProvider",
   "ttsEnabled",
@@ -75,27 +64,20 @@ const defaults: SettingsSchema = {
   groqModel: "qwen/qwen3.6-27b",
   openaiApiKey: "",
   assemblyaiApiKey: "",
-  elevenlabsApiKey: "",
   cartesiaApiKey: "",
-  fishAudioApiKey: "",
-  fishAudioModel: "s2.1-pro-free",
-  fishAudioVoiceId: "",
-  /** Default groq (free Whisper). */
   transcriptionProvider: "faster-whisper-local",
   ttsEnabled: true,
-  /** Fish Audio only — no robotic SAPI fallback. */
-  ttsProvider: "fish",
-  elevenlabsVoiceId: "kPzsL2i3teMYv0FxEYQ6",
-  openaiTtsVoice: "alloy",
+  ttsProvider: "cartesia",
   /**
-   * Legacy optional Cartesia voice preset (not Neo identity)
-   * (docs.cartesia.ai sonic-3.5 voice picks).
+   * Cartesia voice preset (docs.cartesia.ai sonic-3.5).
    * Skylar alt: db6b0ed5-d5d3-463d-ae85-518a07d3c2b4
    */
   cartesiaVoiceId: "f786b574-daa5-4673-aa0c-cbe3e8534c02",
   cartesiaModelId: "sonic-3.5",
+  /** Modifier chord for PTT; Space is appended → default Ctrl+Shift+Space (left hand). */
   pushToTalkHotkey: "Ctrl+Shift",
-  dictationHotkey: "Ctrl+Alt+D",
+  /** Full combo — same modifiers as PTT, Enter next to Space. */
+  dictationHotkey: "Ctrl+Shift+Enter",
   alwaysOnTop: false,
   cursorBuddyEnabled: true,
   autoClickEnabled: true,
@@ -120,31 +102,13 @@ function normalizeTranscriptionProvider(
 }
 
 function normalizeTtsProvider(
-  value: string | undefined
+  _value: string | undefined
 ): SettingsSchema["ttsProvider"] {
-  if (
-    value === "openai" ||
-    value === "local" ||
-    value === "elevenlabs" ||
-    value === "cartesia" ||
-    value === "edge" ||
-    value === "winrt" ||
-    value === "fish" ||
-    value === "fish-audio"
-  ) {
-    return value === "fish-audio" ? "fish" : value;
-  }
-  // Default to Fish when a key is present in the environment
-  if (
-    process.env.FISH_API_KEY?.trim() ||
-    process.env.FISH_AUDIO_API_KEY?.trim()
-  ) {
-    return "fish";
-  }
-  return "local";
+  // Cartesia is the only supported TTS provider
+  return "cartesia";
 }
 
-/** Legacy optional Cartesia voice preset id. */
+/** Default Cartesia voice preset id. */
 export const DEFAULT_CARTESIA_FEMALE_VOICE_ID =
   "f786b574-daa5-4673-aa0c-cbe3e8534c02";
 
@@ -169,18 +133,12 @@ function readEnvSettings(env: Record<string, string>): Partial<SettingsSchema> {
     groqModel: env.GROQ_VISION_MODEL || env.GROQ_MODEL || "",
     openaiApiKey: env.OPENAI_API_KEY || "",
     assemblyaiApiKey: env.ASSEMBLYAI_API_KEY || "",
-    elevenlabsApiKey: env.ELEVENLABS_API_KEY || "",
     cartesiaApiKey: env.CARTESIA_API_KEY || "",
-    fishAudioApiKey: env.FISH_API_KEY || env.FISH_AUDIO_API_KEY || "",
-    fishAudioModel: env.FISH_AUDIO_MODEL || env.FISH_MODEL || "s2.1-pro-free",
-    fishAudioVoiceId: env.FISH_AUDIO_VOICE_ID || env.FISH_REFERENCE_ID || "",
     transcriptionProvider: normalizeTranscriptionProvider(
       env.TRANSCRIPTION_PROVIDER
     ),
     ttsEnabled: parseEnvBoolean(env.TTS_ENABLED, defaults.ttsEnabled, "TTS_ENABLED"),
     ttsProvider: normalizeTtsProvider(env.TTS_PROVIDER || env.NEO_TTS_PROVIDER),
-    elevenlabsVoiceId: env.ELEVENLABS_VOICE_ID || "",
-    openaiTtsVoice: env.OPENAI_TTS_VOICE || "",
     cartesiaVoiceId: env.CARTESIA_VOICE_ID || "",
     cartesiaModelId: env.CARTESIA_MODEL_ID || "",
     pushToTalkHotkey: env.PUSH_TO_TALK_HOTKEY || "",
@@ -239,7 +197,7 @@ export class SettingsStore {
       const forced = loadDotEnvFile(projectEnvPath);
       for (const [key, value] of Object.entries(forced)) {
         if (
-          /^(TTS_|FISH_|CARTESIA_|TRANSCRIPTION_|GROQ_|NVIDIA_|NEO_TTS|NEO_STT|NEO_AI)/i.test(
+          /^(TTS_|CARTESIA_|TRANSCRIPTION_|GROQ_|NVIDIA_|NEO_TTS|NEO_STT|NEO_AI)/i.test(
             key
           )
         ) {
@@ -336,7 +294,6 @@ export class SettingsStore {
       groqApiKey: this.data.groqApiKey ? "••••••••" : "",
       openaiApiKey: this.data.openaiApiKey ? "••••••••" : "",
       assemblyaiApiKey: this.data.assemblyaiApiKey ? "••••••••" : "",
-      elevenlabsApiKey: this.data.elevenlabsApiKey ? "••••••••" : "",
       cartesiaApiKey: this.data.cartesiaApiKey ? "••••••••" : "",
     };
   }

@@ -13,11 +13,11 @@ Persistent Neo.WinCore (.NET 8)
 
 Electron orchestrator
   <-> persistent stdio/named-pipe local workers
-  - Faster-Whisper STT (resident)
-  - llama.cpp planner (on demand)
-  - llama.cpp VLM (last-resort, on demand)
-  - Kokoro TTS (warm/on demand), SAPI fallback
+  - Faster-Whisper STT (resident, optional)
+  - llama.cpp planner (on demand, optional)
+  - llama.cpp VLM (last-resort, on demand, optional)
+  - Cartesia TTS only (no offline speech fallback)
   <-> SQLite durable memory
 ```
 
-Migration order: observability, native interface and health command, microphone parity, warmed STT, deterministic UIA verification, local planner/VLM fallback, SQLite memory, local TTS, then legacy removal.
+Migration order: observability, native interface and health command, microphone parity, warmed STT, deterministic UIA verification, local planner/VLM, SQLite memory, Cartesia TTS path, then legacy removal.

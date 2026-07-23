@@ -14,8 +14,8 @@ Electron + TypeScript desktop app (`productName: "Neo"`, package `neo-windows@0.
 - Reads screen via screenshots + Windows UI Automation (+ optional OCR)
 - Plans multi-step OS tasks and executes tools (open path/app/url, click UIA, type, hotkeys)
 - Points with a companion cursor overlay
-- Explains Alt-hold circle brush regions
-- Speaks answers via **Fish Audio TTS only** (when configured)
+- Explains CapsLock-hold circle brush regions
+- Speaks answers via **Cartesia TTS only** (when configured)
 - Persists conversation memory in local SQLite via **Neo.WinCore** (.NET 8)
 
 Entry: `package.json` → `"main": "dist/main/index.js"` · bootstrap `src/main/index.ts`.
@@ -48,7 +48,7 @@ Entry: `package.json` → `"main": "dist/main/index.js"` · bootstrap `src/main/
 | `assets/` | Icons, tray mark, SVG |
 | `scripts/` | verify/e2e/benchmark/run-dev |
 | `docs/` | Guides, plans, neo-rebuild notes |
-| `stt/worker/`, `tts/kokoro-worker/`, `vad/silero-worker/` | Optional Python local workers |
+| `stt/worker/`, `vad/silero-worker/` | Optional Python local workers (STT/VAD) |
 | `node_modules/` | Dev tooling |
 
 ---
@@ -63,7 +63,7 @@ Entry: `package.json` → `"main": "dist/main/index.js"` · bootstrap `src/main/
 | `companion.ts` | **Central orchestrator** — intent → agency/vision → act → TTS |
 | `audio.ts` | STT pipeline, native capture hook, diagnostic IPC |
 | `hotkey.ts` | PTT / dictation (native hold + Electron toggle) |
-| `circle-explain.ts` | Alt-hold brush → `explainRegion` |
+| `circle-explain.ts` | CapsLock-hold brush → `explainRegion` |
 | `pointer.ts` | Mouse flight (OS cursor only; no dual overlay triangle) |
 | `uia.ts` | UI Automation scan/match/invoke |
 | `ocr.ts` | Screen OCR |
@@ -96,14 +96,13 @@ Entry: `package.json` → `"main": "dist/main/index.js"` · bootstrap `src/main/
 | `vision-models.ts` | Model ID catalogs / fallbacks |
 | `local-planner.ts` / `local-vlm.ts` | Optional localhost llama.cpp |
 | `transcription/*` | STT providers |
-| `tts/fish-audio.ts` + `interface.ts` | **Active TTS path** |
-| `tts/{cartesia,kokoro,edge,elevenlabs,local,openai,native-sapi}.*` | Present; **not wired** by `createTTSProvider` |
+| `tts/cartesia.ts` + `interface.ts` + `text-cleanup.ts` | **Only TTS path** |
 
 ### Renderer / preload
 
 | Path | Role |
 |------|------|
-| `renderer/chat/index.html` | Chat UI + Fish HTML5 playback |
+| `renderer/chat/index.html` | Chat UI (optional IPC audio; Cartesia plays in main) |
 | `renderer/companion-cursor/` | Buddy triangle window |
 | `renderer/overlay/` | Fullscreen status + circle trail |
 | `renderer/settings/` | Local engines / readiness UI |
@@ -122,8 +121,8 @@ Entry: `package.json` → `"main": "dist/main/index.js"` · bootstrap `src/main/
 **From `hotkey.ts`:**  
 `hotkey:isRecording`, `hotkey:recording-ack`, `hotkey:force-stop-recording`
 
-**From TTS (`fish-audio.ts`):**  
-`tts:play` (main→renderer), `tts:play-done` / `tts:stop`
+**From TTS (`cartesia.ts`):**  
+Main-process MediaPlayer/SoundPlayer on Cartesia WAV only (no renderer HTML5 path)
 
 **Overlay / companion channels (send):**  
 `companion:stage`, `companion:visual-state`, `overlay:trail|fly|point|clear-pointer`, `circle:explain`, …
@@ -132,7 +131,7 @@ Entry: `package.json` → `"main": "dist/main/index.js"` · bootstrap `src/main/
 
 ## 6. Native core (`Neo.WinCore`)
 
-Named pipe `\\.\pipe\neo-wincore-v1` (`native-core.ts`). Protocol handlers include: health, UIA, cursor, hotkeys, audio capture/playback, `speak_sapi`, memory_* (SQLite under `%APPDATA%\Neo\neo.db` by default).
+Named pipe `\\.\pipe\neo-wincore-v1-<pid>` (`native-core.ts`). Protocol handlers include: health, UIA, cursor, hotkeys, audio capture/playback, memory_* (SQLite under `%APPDATA%\Neo\neo.db` by default). Native `speak_sapi` exists for helper tests only — app TTS is Cartesia, not SAPI.
 
 ---
 
@@ -165,7 +164,7 @@ Named pipe `\\.\pipe\neo-wincore-v1` (`native-core.ts`). Protocol handlers inclu
 |--------|-------------------|---------------------|
 | Vision | NVIDIA NIM, Groq, optional local VLM | `nvidia-nim.ts` + `local-vlm.ts` |
 | STT | faster-whisper-local, groq, openai, assemblyai, whisper-local | `transcription/interface.ts` |
-| TTS | **Fish only** in factory | `tts/interface.ts` → `FishAudioTTS` |
+| TTS | **Cartesia only** | `tts/interface.ts` → `CartesiaTTS` |
 | Planner replan | local llama / optional cloud | `local-planner.ts`, `planReactNext` |
 
 ---
@@ -173,6 +172,6 @@ Named pipe `\\.\pipe\neo-wincore-v1` (`native-core.ts`). Protocol handlers inclu
 ## 10. Hotkeys / tray (defaults)
 
 - PTT: `Ctrl+Shift+Space` (`settings` + `hotkey.ts`)
-- Dictation: `Ctrl+Alt+D`
-- Circle: Alt alone (`circle-explain` + `key-monitor`)
+- Dictation: `Ctrl+Shift+Enter`
+- Circle: CapsLock alone (`circle-explain` + `key-monitor`; override `NEO_CIRCLE_VK`)
 - Tray: Chat, Settings, Quit (`tray.ts`)

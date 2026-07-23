@@ -116,6 +116,28 @@ export async function runAgencyAgent(
     `goal="${goal.slice(0, 80)}" bootstrap=${queue.length} tools reason=${heuristic.reason}`
   );
 
+  // Thin bootstrap (only observe / empty): ask planNext once before looping
+  const onlyObserve =
+    queue.length === 0 ||
+    (queue.length === 1 && queue[0].tool === "observe");
+  if (onlyObserve && opts.planNext) {
+    try {
+      const obs = await observeQuick();
+      const next = await opts.planNext({
+        goal,
+        history: [],
+        observation: obs,
+        remainingHints: [],
+      });
+      if (next && next.tool !== "done") {
+        queue = [next];
+        logCrewAgent("Orchestrator", `bootstrap via planNext: ${next.tool}`);
+      }
+    } catch {
+      /* keep observe bootstrap */
+    }
+  }
+
   if (queue.length === 0) {
     queue = [{ tool: "observe", label: "Look at current UI" }];
   }

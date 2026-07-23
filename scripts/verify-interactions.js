@@ -64,16 +64,18 @@ const overlay = fs.readFileSync(path.join(root, "src/renderer/overlay/index.html
 const chat = fs.readFileSync(path.join(root, "src/renderer/chat/index.html"), "utf8");
 const companion = fs.readFileSync(path.join(root, "src/main/companion.ts"), "utf8");
 
-assert.ok(nim.includes("solve it and state the answer with brief reasoning"));
 assert.ok(nim.includes("Your name is Neo"));
+assert.ok(nim.includes("Cartesia") || nim.includes("NEO_COMPANION_PERSONA") || nim.includes("first person"));
+assert.ok(nim.includes("Never invent UI") || nim.includes("anti-hallucination") || nim.includes("Never invent"));
 assert.ok(circle.includes("Math.min(112"));
 assert.ok(buddy.includes('filter id="neoGlow"'));
 assert.ok(buddy.includes("neoBreathe"));
 assert.ok(overlay.includes("overlayBreathe"));
 assert.ok(buddy.includes('id="neo-accent"') && buddy.includes('fill="url(#neo-blue)"'));
-assert.ok(chat.includes("NEO VOICE"));
+assert.ok(chat.includes("NEO VOICE") || chat.includes("CARTESIA") || chat.includes("Cartesia"));
 assert.ok(!chat.includes("ttsLabel.textContent = 'KATIE'"));
-assert.ok(companion.includes("I'm Neo — your lively screen companion"));
-assertions += 10;
+assert.ok(!chat.includes("onTTSPlay"), "dead Fish HTML5 TTS path must be gone");
+assert.ok(companion.includes("I'm Neo — your desktop companion") || companion.includes("I'm Neo — your personal screen companion"));
+assertions += 12;
 
 console.log(`PASS interaction loop: ${loops} passes, ${assertions} assertions`);

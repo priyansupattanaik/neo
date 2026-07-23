@@ -108,12 +108,13 @@ NEO_PREFER_GROQ=false</pre>
   </div>
 
   <div class="card">
-    <p style="margin-bottom:8px;color:var(--text)"><b>Hotkeys / circle (no clash)</b></p>
+    <p style="margin-bottom:8px;color:var(--text)"><b>Hotkeys (left-hand friendly)</b></p>
     <pre>PUSH_TO_TALK_HOTKEY=Ctrl+Shift
-# Voice: Ctrl+Shift+Space
+# Voice: Ctrl+Shift+Space · Dictate: Ctrl+Shift+Enter
+DICTATION_HOTKEY=Ctrl+Shift+Enter
 NEO_CIRCLE_EXPLAIN=true
-NEO_CIRCLE_VK=18
-# 18=Alt alone (default). Do not use 17=Ctrl with PTT.
+# Hold CapsLock (20) + draw with mouse
+NEO_CIRCLE_VK=20
 NEO_CIRCLE_REQUIRE_SOLO=true
 NEO_BUDDY_OFFSET_X=6
 NEO_BUDDY_OFFSET_Y=8</pre>
@@ -218,7 +219,7 @@ NEO_BUDDY_OFFSET_Y=8</pre>
     });
     refreshDiagnostics().catch(() => { document.getElementById('diagnostics-status').textContent = 'Could not query diagnostics'; });
     window.neo.getLocalReadiness().then((engines) => {
-      const labels = { native: 'Windows core', stt: 'Faster-Whisper', vad: 'Silero VAD', planner: 'Qwen planner', vision: 'Local vision fallback', tts: 'Kokoro TTS' };
+      const labels = { native: 'Windows core', stt: 'Faster-Whisper', vad: 'Silero VAD', planner: 'Qwen planner', vision: 'Local vision fallback', tts: 'Cartesia TTS' };
       const root = document.getElementById('local-readiness');
       root.innerHTML = Object.entries(engines).map(([key, value]) => {
         const ready = value.ready === true;

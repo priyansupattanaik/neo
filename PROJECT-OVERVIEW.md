@@ -2,7 +2,7 @@
 
 ## Product
 
-Neo is a Windows 11 x64 Electron/TypeScript screen companion backed by a bundled .NET 8 native service. It is local-first and does not require a paid account or API key for deterministic desktop actions, microphone capture, conversation storage or Windows SAPI speech.
+Neo is a Windows 11 x64 Electron/TypeScript screen companion backed by a bundled .NET 8 native service. Deterministic desktop actions, microphone capture, and conversation storage work without a paid account. Spoken output uses Cartesia TTS only (requires `CARTESIA_API_KEY`).
 
 ## Process architecture
 
@@ -16,10 +16,9 @@ Electron main (`src/main/companion.ts`)
   │    ├─ WASAPI capture and device enumeration
   │    ├─ UI Automation, foreground windows and bounded window inventory
   │    ├─ cursor, keyboard, focus, hotkeys and circle key state
-  │    ├─ Windows SAPI
   │    └─ winsqlite3 layered conversation memory
   ├─ persistent Faster-Whisper and Silero Python workers
-  ├─ persistent Kokoro worker with SAPI fallback
+  ├─ Cartesia TTS (only speech path)
   └─ on-demand localhost llama.cpp planner/VLM
 ```
 
@@ -44,7 +43,7 @@ VLM output cannot directly execute coordinates. It must rebind to a real UIA tar
 
 Native hold-to-talk uses WASAPI and emits validated temporary WAV data. TypeScript handles PCM/Float32/extensible WAV, downmixing, resampling and metrics. Silero VAD is authoritative when installed; RMS is diagnostic-only. Faster-Whisper uses a persistent, local-files-only worker. No worker downloads models during startup.
 
-Default local STT profile is CPU INT8 `distil-whisper/distil-large-v3.5-ct2`. Model/runtime assets are currently absent on this machine, so SAPI works but real local STT/Kokoro/Qwen inference remains explicitly unavailable.
+Default local STT profile is CPU INT8 `distil-whisper/distil-large-v3.5-ct2`. Model/runtime assets may be absent; local STT/Qwen inference remains explicitly unavailable until installed. TTS always requires Cartesia.
 
 ## Memory and privacy
 
@@ -69,7 +68,7 @@ Runtime dependency surface is Electron. Electron Forge, TypeScript and lint tool
 Passed evidence includes:
 
 - TypeScript, lint, dependency audit and diff checks.
-- Native protocol, restart, rejection, audio, UIA, key, cursor, focus, SAPI and SQLite tests.
+- Native protocol, restart, rejection, audio, UIA, key, cursor, focus and SQLite tests.
 - 55-turn memory plus layered context/entity/task/action restart recovery.
 - Dry-run tripwires and approval-gated step-through E2E.
 - Owned Notepad, Calculator, Explorer, local browser and pointer scenarios.

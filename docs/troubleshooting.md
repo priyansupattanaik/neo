@@ -43,7 +43,7 @@ Very low RMS is reported but does not reject speech. If VAD says silence, move c
 
 ## Spoken responses are silent
 
-Neo prefers Kokoro only when its explicit local runtime is ready; otherwise it uses cancellable Windows SAPI. Verify Windows has an installed speech voice and the correct output device is selected. Optional cloud TTS runs only when explicitly selected and is disabled by local-only privacy mode.
+TTS is Cartesia only. Confirm `CARTESIA_API_KEY` is set in project `.env` (dev) or `%APPDATA%\Neo\.env` (packaged), `TTS_ENABLED=true`, and the stage UI is not showing a Cartesia error. There is no offline speech fallback.
 
 ## Optional cloud fallback errors
 

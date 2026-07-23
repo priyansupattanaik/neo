@@ -6,7 +6,7 @@ app.commandLine.appendSwitch("disable-gpu");
 
 (async () => {
   await app.whenReady();
-  ipcMain.handle("settings:getAll", () => ({ nvidiaNimApiKey: "", groqApiKey: "", ttsEnabled: true, ttsProvider: "local" }));
+  ipcMain.handle("settings:getAll", () => ({ nvidiaNimApiKey: "", groqApiKey: "", ttsEnabled: true, ttsProvider: "cartesia" }));
   ipcMain.handle("conversation:list", () => [{ id: "fixture", title: "<img src=x onerror=alert(1)> Question 13 review", updatedAt: Date.now(), messageCount: 4 }]);
   const win = new BrowserWindow({ width: 760, height: 720, show: false, webPreferences: { preload: path.resolve("dist/preload/index.js"), contextIsolation: true, nodeIntegration: false } });
   await win.loadFile(path.resolve("src/renderer/chat/index.html"));

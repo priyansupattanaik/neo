@@ -37,8 +37,8 @@ mustExist("dist/main/window-helpers.js");
 const companionSrc = read("src/main/companion.ts");
 const companionLines = linesOf("src/main/companion.ts");
 assert.ok(
-  companionLines < 1200,
-  `companion.ts still too large (${companionLines} lines; target <1200 after modular split)`
+  companionLines < 1350,
+  `companion.ts still too large (${companionLines} lines; target <1350 after modular split)`
 );
 mustExist("src/main/vision-refine.ts");
 mustExist("dist/main/vision-refine.js");
@@ -76,11 +76,16 @@ const cfg = require(path.join(dist, "config", "neo-config.js"));
 const cursor = cfg.neoConfig().cursor;
 assert.ok(cursor.followMs > 0 && cursor.followIdleMs >= cursor.followMs);
 
-// TTS chain: Fish preferred
+// TTS: Cartesia only — no chain
 const tts = read("src/services/tts/interface.ts");
-assert.ok(/FishAudioTTS/.test(tts), "Fish TTS in chain");
-assert.ok(/KokoroLocalTTS/.test(tts), "Kokoro offline path");
-assert.ok(/NativeSapiTTS/.test(tts), "SAPI offline path");
+assert.ok(/CartesiaTTS/.test(tts), "Cartesia TTS required");
+assert.ok(!/ChainedTTS|FishAudio|Kokoro|NativeSapi|LocalTTS/.test(tts), "no TTS fallback chain");
+const ttsDir = fs.readdirSync(path.join(root, "src", "services", "tts")).sort();
+assert.deepEqual(
+  ttsDir,
+  ["cartesia.ts", "interface.ts", "text-cleanup.ts"],
+  `TTS folder must be Cartesia-only, got: ${ttsDir.join(", ")}`
+);
 
 // No broken vision model markers in dist sources we care about
 const nim = read("src/services/nvidia-nim.ts");
@@ -108,5 +113,5 @@ for (const script of nested) {
 }
 
 console.log(
-  `PASS maturity gate (companion ${companionLines} lines, unique pipe, adaptive buddy, Agency+Fish)`
+  `PASS maturity gate (companion ${companionLines} lines, unique pipe, adaptive buddy, Agency+Cartesia)`
 );

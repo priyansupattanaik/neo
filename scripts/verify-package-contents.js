@@ -25,7 +25,7 @@ for (const entry of entries) for (const pattern of forbidden) assert.doesNotMatc
 
 for (const relative of [
   "resources/net8.0/Neo.WinCore.exe", "resources/worker/neo_stt_worker.py",
-  "resources/silero-worker/neo_vad_worker.py", "resources/kokoro-worker/neo_kokoro_worker.py",
+  "resources/silero-worker/neo_vad_worker.py",
 ]) assert.ok(fs.existsSync(path.join(root, relative)), `external runtime resource missing: ${relative}`);
 
 const identity = new RegExp(Buffer.from("aGV5WyAtXT9jbGlja3l8dGVrcmFtfGNsaWNreVsgLV0/d2luZG93c3xjbGlja3l3aW58ZmFyemFhXC9jbGlja3l8XGJjbGlja3lcYg==", "base64").toString("utf8"), "i");

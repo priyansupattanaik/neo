@@ -58,7 +58,7 @@ If using a proxy:
 
 Toggle in settings. Forces:
 - Local-only transcription (Whisper, no audio leaves device)
-- Local-only TTS (Windows SAPI, no text leaves device)
+- TTS remains Cartesia when enabled (spoken text leaves device) — set `TTS_ENABLED=false` for silence-only
 - Screenshots still go to AI provider — requires BAA with that provider
 
 See [HIPAA docs](docs/hipaa-mode.md) for full compliance checklist.

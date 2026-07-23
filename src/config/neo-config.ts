@@ -147,10 +147,9 @@ export function neoConfig() {
       vadThreshold: envNumRange("NEO_VAD_THRESHOLD", 0.5, 0.05, 0.95),
       vadMinSpeechMs: envNumRange("NEO_VAD_MIN_SPEECH_MS", 180, 30, 5000, true),
       vadMinSilenceMs: envNumRange("NEO_VAD_MIN_SILENCE_MS", 550, 30, 10000, true),
-      ttsMode: envEnum("NEO_TTS_MODE", "external", ["local", "external"] as const),
-      /** Must match settings.ts TTS providers */
-      ttsProvider: envEnum("NEO_TTS_PROVIDER", "fish", ["fish", "fish-audio", "kokoro", "sapi", "local", "cartesia"] as const),
-      ttsFallback: envEnum("NEO_TTS_FALLBACK", "sapi", ["sapi", "kokoro", "local"] as const),
+      ttsMode: envEnum("NEO_TTS_MODE", "external", ["external"] as const),
+      /** Cartesia is the only TTS provider */
+      ttsProvider: envEnum("NEO_TTS_PROVIDER", "cartesia", ["cartesia"] as const),
     },
 
     localModels: {
@@ -174,20 +173,20 @@ export function neoConfig() {
     },
 
     /**
-     * Circle-explain gesture — must not share PTT chords.
-     * Default: hold Alt alone (0x12). PTT stays Ctrl+Shift+Space.
-     * Solo mode ignores the modifier when Shift/Ctrl are also held.
+     * Circle-explain: hold one easy left-hand key, draw with the mouse, release.
+     * Default CapsLock (0x14) — pinky, always on laptops, not Alt menus / not PTT.
+     * Solo mode: ignored when Ctrl/Shift/Alt/Win also held (PTT-safe).
      */
     circleExplain: {
       enabled: envBool("NEO_CIRCLE_EXPLAIN", true),
       /**
        * Hold-key for circle (Windows VK).
-       * 0x12 = Alt (default, no clash with Ctrl+Shift PTT)
-       * 0x11 = Ctrl (only if requireSolo=true so Ctrl+Shift is ignored)
-       * 0x14 = CapsLock
+       * 0x14 = CapsLock (default — easy left pinky + mouse)
+       * 0x12 = Alt (menus; only if you prefer it)
+       * 0x91 = ScrollLock · 0x13 = Pause
        */
-      modifierVk: envNum("NEO_CIRCLE_VK", 0x12),
-      /** Only arm when modifier is held WITHOUT blocked keys (default true). */
+      modifierVk: envNum("NEO_CIRCLE_VK", 0x14),
+      /** Only arm when hold-key is pressed WITHOUT blocked keys (default true). */
       requireSolo: envBool("NEO_CIRCLE_REQUIRE_SOLO", true),
       /**
        * Extra VKs that cancel circle when held with the modifier.

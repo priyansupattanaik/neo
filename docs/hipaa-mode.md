@@ -5,9 +5,10 @@
 When enabled, Neo enforces:
 
 - local Faster-Whisper transcription even if a cloud STT provider is configured;
-- local Kokoro/Windows SAPI speech even if cloud TTS is configured;
 - no cloud vision or cloud ReAct replanning;
 - local UI Automation, OCR, planner/reasoner, SQLite memory, and native Windows input.
+
+TTS remains **Cartesia only** (spoken text leaves the device when TTS is enabled). Disable `TTS_ENABLED` if spoken replies must not leave the machine.
 
 If the required local vision path is unavailable, Neo fails explicitly instead of falling back to a configured cloud key. A dedicated runtime test verifies these overrides with cloud credentials/providers intentionally present.
 

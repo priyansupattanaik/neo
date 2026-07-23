@@ -6,7 +6,7 @@
 - Vision via NVIDIA NIM / Groq (`src/services/nvidia-nim.ts`)
 - ReAct multi-step desktop agent (`src/agents/react.ts` + `tools.ts`)
 - UIA-first click path + anti-hallucination abstain
-- Cartesia TTS as the live speak path
+- Cartesia TTS is the sole speak path (done — no multi-provider TTS)
 - Catalog from env (`NEO_CATALOG_JSON`), no hardcoded product brand URLs
 
 ## Next (product)

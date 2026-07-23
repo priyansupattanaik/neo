@@ -46,15 +46,15 @@ Installed Neo reads provider settings from %APPDATA%\Neo\.env; development falls
 - VAD: Silero VAD through its persistent local worker.
 - Planner/reasoner: `llama-server` with Qwen3-4B Q4_K_M.
 - Vision fallback: a llama.cpp-compatible multimodal GGUF plus its matching projector. The tested stock build uses Gemma 3 4B; the official Qwen3-VL GGUF is rejected by that stock build.
-- TTS: Kokoro when explicitly installed; cancellable Windows SAPI otherwise.
+- TTS: Cartesia only (`CARTESIA_API_KEY`).
 
 The Settings page reports readiness without exposing local paths or credentials. See [model benchmarks](docs/neo-rebuild/MODEL-BENCHMARKS.md) for measured CPU results and limitations.
 
 ## Controls
 
-- Push-to-talk: `Ctrl+Shift+Space`
-- Dictation: `Ctrl+Alt+D`
-- Circle explain: hold Alt alone, draw around a region, release
+- Push-to-talk: `Ctrl+Shift+Space` (toggle listen, left hand)
+- Dictation: `Ctrl+Shift+Enter`
+- Circle explain: hold `CapsLock`, draw, release
 - Tray: Chat, Settings & Local Engines, Quit
 
 Settings includes microphone selection, record/analyze, raw device-format playback, processed 16 kHz mono playback, local-engine readiness, live trace/plan/target/postcondition fields, Continue, and Cancel.

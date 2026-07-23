@@ -47,7 +47,7 @@
 
 - Settings page style ≠ chat light glass  
 - TTS label "FISH" after last change vs product "Neo voice"  
-- Settings still document NVIDIA/Groq keys; TTS factory Fish-only  
+- Settings still document NVIDIA/Groq keys; TTS is Cartesia-only  
 
 ## Apple-inspired improvements (recommendation)
 

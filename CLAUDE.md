@@ -25,7 +25,7 @@ src/
 │   ├── pointer.ts         # Cursor flight + overlay IPC
 │   ├── uia.ts / ocr.ts    # Accessibility + OCR
 │   ├── audio.ts / hotkey.ts / tray.ts / settings.ts
-│   └── circle-explain.ts  # Alt-hold region explain
+│   └── circle-explain.ts  # CapsLock-hold region explain
 ├── agents/
 │   ├── intent.ts          # Free intent router
 │   ├── planner.ts         # Heuristic PlanStep[]
@@ -36,7 +36,7 @@ src/
 ├── services/
 │   ├── nvidia-nim.ts      # Vision + planReactNext (NVIDIA NIM / Groq backends)
 │   ├── transcription/     # AssemblyAI / OpenAI / Groq / whisper-local
-│   └── tts/               # Cartesia factory (other providers unused)
+│   └── tts/               # Cartesia only (cartesia.ts + interface + text-cleanup)
 ├── config/neo-config.ts
 ├── preload/
 └── renderer/              # chat, overlay, companion-cursor, settings
@@ -46,7 +46,7 @@ src/
 
 1. Chat `chat:query` or PTT → PCM → transcription → `CompanionManager.processQuery`
 2. **Intent** (free) + heuristic plan preview
-3. If multi-step / open-heavy → **ReAct** (`runReactAgent`) using tools only when possible (no vision)
+3. If multi-step / open-heavy → **Agency** (`runAgencyAgent`) using tools only when possible (no vision)
 4. Else **UIA scan**; strong match → act without screenshot/LLM
 5. Else capture screens → vision describe or grounded JSON (element_id preferred)
 6. Act via UIA Invoke / mouse; optional free-VL refine only if `NEO_UIA_ONLY_ACTIONS` is false

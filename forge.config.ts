@@ -8,10 +8,10 @@ const config: ForgeConfig = {
     icon: "assets/icon",
     name: "Neo",
     executableName: "neo",
-    extraResource: ["native/Neo.WinCore/bin/Release/net8.0", "stt/worker", "tts/kokoro-worker", "vad/silero-worker"],
+    extraResource: ["native/Neo.WinCore/bin/Release/net8.0", "stt/worker", "vad/silero-worker"],
     ignore: [
       /^\/\.env(?:\..*)?$/, /^\/(?:\.git|\.github|\.cursor|\.venv-local|artifacts|docs|scripts)(?:$|\/)/,
-      /^\/native(?:$|\/)/, /^\/stt\/worker(?:$|\/)/, /^\/tts\/kokoro-worker(?:$|\/)/, /^\/vad\/silero-worker(?:$|\/)/,
+      /^\/native(?:$|\/)/, /^\/stt\/worker(?:$|\/)/, /^\/vad\/silero-worker(?:$|\/)/,
       /^\/src\/.*\.(?:ts|tsx|map)$/, /^\/dist\/.*(?:\.d\.ts|\.d\.ts\.map|\.js\.map)$/, /^\/.*\.(?:log|md)$/, /^\/(?:eslint\.config\.js|forge\.config\.ts|tsconfig\.json|package-lock\.json)$/, /^\/node_modules\/\.package-lock\.json$/,
     ],
   },

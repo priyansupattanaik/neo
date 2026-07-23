@@ -51,9 +51,14 @@ export class HotkeyManager {
 
 
   register(): void {
+    // Left-hand cluster: Ctrl+Shift+Space (PTT), Ctrl+Shift+Enter (dictation).
+    // Circle uses CapsLock (left pinky) — see NEO_CIRCLE_VK. Override via .env.
     const hotkey = this.settings.get("pushToTalkHotkey", "Ctrl+Shift");
-    const dictationHotkey = this.settings.get("dictationHotkey", "Ctrl+Alt+D");
-    const pttCombo = `${hotkey}+Space`;
+    const dictationHotkey = this.settings.get(
+      "dictationHotkey",
+      "Ctrl+Shift+Enter"
+    );
+    const pttCombo = normalizePttCombo(hotkey);
 
     void this.registerNativeOrCompatibility(pttCombo, dictationHotkey);
 
@@ -217,7 +222,7 @@ export class HotkeyManager {
       }
 
       this.isRecording = true;
-      setVoiceBusy(true); // pause circle-explain so Ctrl+Shift+Space never arms trail
+      setVoiceBusy(true); // pause circle-explain while voice is active
       this.broadcastRecording(true);
       this.broadcastStage("recording", "Listening… press hotkey again to stop");
     } else {
@@ -279,11 +284,50 @@ export class HotkeyManager {
   }
 }
 
+/** Ensure PTT is always a full chord ending in Space (unless already ends with a key). */
+function normalizePttCombo(hotkey: string): string {
+  const h = (hotkey || "Ctrl+Shift").trim();
+  if (/\+(space|f\d{1,2}|[a-z0-9]|insert|period|oem_period|\.|escape|enter)$/i.test(h)) {
+    return h;
+  }
+  return `${h}+Space`;
+}
+
 function parseHotkeyKeys(combo: string): number[] {
-  const map: Record<string, number> = { ctrl: 0x11, control: 0x11, shift: 0x10, alt: 0x12, space: 0x20, enter: 0x0d, escape: 0x1b };
-  return combo.split("+").map(part => {
+  const map: Record<string, number> = {
+    ctrl: 0x11,
+    control: 0x11,
+    shift: 0x10,
+    alt: 0x12,
+    win: 0x5b,
+    meta: 0x5b,
+    super: 0x5b,
+    space: 0x20,
+    enter: 0x0d,
+    escape: 0x1b,
+    esc: 0x1b,
+    insert: 0x2d,
+    period: 0xbe,
+    oem_period: 0xbe,
+    ".": 0xbe,
+    comma: 0xbc,
+    ";": 0xba,
+    f1: 0x70,
+    f2: 0x71,
+    f3: 0x72,
+    f4: 0x73,
+    f5: 0x74,
+    f6: 0x75,
+    f7: 0x76,
+    f8: 0x77,
+    f9: 0x78,
+    f10: 0x79,
+    f11: 0x7a,
+    f12: 0x7b,
+  };
+  return combo.split("+").map((part) => {
     const normalized = part.trim().toLowerCase();
-    if (map[normalized]) return map[normalized];
+    if (map[normalized] != null) return map[normalized];
     if (/^[a-z]$/.test(normalized)) return normalized.toUpperCase().charCodeAt(0);
     if (/^[0-9]$/.test(normalized)) return normalized.charCodeAt(0);
     throw new Error(`Unsupported hotkey key: ${part}`);

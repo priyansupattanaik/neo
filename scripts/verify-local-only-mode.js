@@ -23,9 +23,10 @@ process.env.CARTESIA_API_KEY = "fixture-cartesia-key";
     const settings = new SettingsStore();
     assert.equal(settings.isHipaaMode(), true);
     assert.equal(createTranscriptionProvider(settings).constructor.name, "FasterWhisperLocalProvider");
-    assert.equal(createTTSProvider(settings).constructor.name, "KokoroLocalTTS");
+    // TTS is always Cartesia (only provider); HIPAA still blocks cloud vision
+    assert.equal(createTTSProvider(settings).constructor.name, "CartesiaTTS");
     assert.equal(CompanionManager.prototype.canUseCloud.call({ settings }), false);
-    console.log("PASS local-only privacy mode: cloud-configured vision/STT/TTS are all forced to local paths");
+    console.log("PASS local-only privacy mode: cloud vision blocked; TTS remains Cartesia-only");
   } finally {
     fs.rmSync(profile, { recursive: true, force: true });
     app.quit();

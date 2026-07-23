@@ -94,17 +94,35 @@
       border-radius: 10px;
       border: 1px solid rgba(59, 130, 246, 0.3);
       z-index: 10000;
+      transition: left 0.15s ease, right 0.15s ease;
     }
     #chip.show { display: flex; }
+    /* Speaking: top-right so it's always visible while Neo talks */
+    #chip.speaking {
+      left: auto;
+      right: 14px;
+      border-color: rgba(34, 197, 94, 0.55);
+      background: rgba(6, 40, 24, 0.92);
+      box-shadow: 0 4px 20px rgba(34, 197, 94, 0.25);
+    }
     #chip-dot {
-      width: 7px;
-      height: 7px;
+      width: 8px;
+      height: 8px;
       border-radius: 50%;
       background: #3b82f6;
       flex-shrink: 0;
     }
     #chip.recording #chip-dot { background: #ef4444; }
     #chip.circle #chip-dot { background: #60a5fa; box-shadow: 0 0 8px #3b82f6; }
+    #chip.speaking #chip-dot {
+      background: #22c55e;
+      box-shadow: 0 0 10px rgba(34, 197, 94, 0.85);
+      animation: neoSpeakBlink 0.9s ease-in-out infinite;
+    }
+    @keyframes neoSpeakBlink {
+      0%, 100% { opacity: 1; transform: scale(1); box-shadow: 0 0 10px rgba(34, 197, 94, 0.9); }
+      50% { opacity: 0.35; transform: scale(0.85); box-shadow: 0 0 2px rgba(34, 197, 94, 0.3); }
+    }
     #level {
       width: 56px;
       height: 3px;
@@ -319,9 +337,10 @@
       chip.classList.add('show');
       chip.classList.toggle('recording', mode === 'recording');
       chip.classList.toggle('circle', mode === 'circle');
+      chip.classList.toggle('speaking', mode === 'speaking');
     }
     function hideChip() {
-      chip.classList.remove('show', 'recording', 'circle');
+      chip.classList.remove('show', 'recording', 'circle', 'speaking');
       levelFill.style.width = '0%';
     }
 
@@ -360,15 +379,27 @@
     if (window.neo && window.neo.onStage) {
       window.neo.onStage(({ stage, label }) => {
         if (stage === 'done') { hideChip(); return; }
+        if (stage === 'speaking') {
+          showChip(label || 'Neo · Answering…', 'speaking');
+          return;
+        }
         if (stage === 'recording') { showChip(label || 'Listening…', 'recording'); return; }
         if (label && /circle/i.test(label)) { showChip(label, 'circle'); return; }
+        // Don't hide speaking chip for brief intermediate stages after speech started
+        if (chip.classList.contains('speaking') && stage !== 'error') return;
         showChip(label || stage || 'Working…', 'work');
+      });
+    }
+    if (window.neo && window.neo.onCompanionState) {
+      window.neo.onCompanionState((state) => {
+        if (state === 'speaking') showChip('Neo · Answering…', 'speaking');
+        else if (state === 'idle' && chip.classList.contains('speaking')) hideChip();
       });
     }
     if (window.neo && window.neo.onRecordingChanged) {
       window.neo.onRecordingChanged((on) => {
         if (on) showChip('Listening…', 'recording');
-        else hideChip();
+        else if (!chip.classList.contains('speaking')) hideChip();
       });
     }
     if (window.neo && window.neo.onAudioLevel) {

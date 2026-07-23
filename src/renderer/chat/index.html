@@ -83,11 +83,51 @@
       background: var(--text-tertiary);
       margin-left: auto;
       transition: all 0.4s ease;
+      flex-shrink: 0;
     }
 
     #titlebar .status.connected {
       background: var(--success);
       box-shadow: 0 0 8px rgba(52, 211, 153, 0.5);
+    }
+
+    #titlebar .status.speaking {
+      background: #22c55e;
+      box-shadow: 0 0 10px rgba(34, 197, 94, 0.9);
+      animation: titleSpeakBlink 0.9s ease-in-out infinite;
+    }
+
+    #speak-badge {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      margin-left: 8px;
+      padding: 3px 10px 3px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      color: #166534;
+      background: rgba(34, 197, 94, 0.14);
+      border: 1px solid rgba(34, 197, 94, 0.35);
+      -webkit-app-region: no-drag;
+      flex-shrink: 0;
+    }
+
+    #speak-badge.show { display: inline-flex; }
+
+    #speak-badge .speak-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #22c55e;
+      box-shadow: 0 0 8px rgba(34, 197, 94, 0.85);
+      animation: titleSpeakBlink 0.9s ease-in-out infinite;
+    }
+
+    @keyframes titleSpeakBlink {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.3; transform: scale(0.8); }
     }
 
     #titlebar .gear-btn {
@@ -571,9 +611,15 @@
     }
 
     .status-bar.speaking {
-      color: var(--success);
-      background: rgba(52, 211, 153, 0.05);
-      border-top-color: rgba(52, 211, 153, 0.15);
+      color: #15803d;
+      background: rgba(34, 197, 94, 0.08);
+      border-top-color: rgba(34, 197, 94, 0.22);
+    }
+
+    .status-bar.speaking .status-dot-anim {
+      background: #22c55e;
+      box-shadow: 0 0 8px rgba(34, 197, 94, 0.7);
+      animation: titleSpeakBlink 0.9s ease-in-out infinite;
     }
 
     .status-bar.error {
@@ -762,6 +808,7 @@
   <div id="titlebar">
     <div class="logo"><svg viewBox="-18 -18 156 156" fill="none"><defs><linearGradient id="neo-accent-chat" x1="28" y1="16" x2="108" y2="91" gradientUnits="userSpaceOnUse"><stop stop-color="#60B5FF"/><stop offset="1" stop-color="#2F9EFF"/></linearGradient><linearGradient id="neo-blue-chat" x1="24" y1="12" x2="69" y2="108" gradientUnits="userSpaceOnUse"><stop stop-color="#2E80FF"/><stop offset="1" stop-color="#1559E8"/></linearGradient></defs><path d="M28 12c-5.8-3.4-12.6 1.7-10.8 8.2l23 84.1c1.8 6.7 10.2 8.8 15 3.8l58.1-40.9c6.3-4.4 6.1-10.8-.4-15L28 12Z" fill="url(#neo-accent-chat)"/><path d="M28 12c-5.8-3.4-12.6 1.7-10.8 8.2l23 84.1c1.8 6.7 10.2 8.8 15 3.8l34.1-40.5c4.4-5.2 3.6-11.8-1.8-15.9L28 12Z" fill="url(#neo-blue-chat)"/></svg></div>
     <span class="title">Neo</span>
+    <div id="speak-badge" aria-live="polite"><span class="speak-dot"></span><span>Answering</span></div>
     <div class="status" id="status-dot"></div>
     <button class="gear-btn" id="pin-btn" title="Pin on top">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 01-1.11 1.79l-1.78.9A2 2 0 005 15.24V16a1 1 0 001 1h12a1 1 0 001-1v-.76a2 2 0 00-1.11-1.79l-1.78-.9A2 2 0 0115 10.76V7a1 1 0 011-1 1 1 0 001-1V4a1 1 0 00-1-1H8a1 1 0 00-1 1v1a1 1 0 001 1 1 1 0 011 1z"/></svg>
@@ -787,7 +834,7 @@
         <kbd style="margin-left:8px">Ctrl+Shift+Space</kbd><span style="color:var(--text-tertiary);font-size:11px">voice</span>
       </div>
       <p style="margin-top:12px;font-size:11px;color:var(--text-tertiary);line-height:1.45">
-        “What’s on my screen?” · “Open D drive and folder Migration” · Voice: <kbd>Ctrl+Shift+Space</kbd> · Brush explain: hold <b>Alt</b> alone and draw
+        “What’s on my screen?” · Voice: <kbd>Ctrl+Shift+Space</kbd> · Dictate: <kbd>Ctrl+Shift+Enter</kbd> · Circle: hold <b>CapsLock</b> and draw
       </p>
     </div>
   </div>
@@ -851,7 +898,7 @@
       input.focus();
     }).catch(() => {});
 
-    // Circle-explain results from the configured hold key (Alt by default)
+    // Circle-explain results from the configured hold key (CapsLock by default)
     if (window.neo && window.neo.onCircleExplain) {
       window.neo.onCircleExplain(({ answer }) => {
         if (welcome) welcome.style.display = 'none';
@@ -859,63 +906,7 @@
       });
     }
 
-    // Unlock autoplay after first user gesture (needed for Fish HTML5 Audio after async LLM)
-    let audioUnlocked = false;
-    function unlockAudio() {
-      if (audioUnlocked) return;
-      try {
-        const silent = new Audio();
-        silent.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
-        silent.volume = 0.01;
-        silent.play().then(() => { audioUnlocked = true; }).catch(() => {});
-      } catch (_) {}
-    }
-    document.addEventListener('pointerdown', unlockAudio, { once: true, capture: true });
-    document.addEventListener('keydown', unlockAudio, { once: true, capture: true });
-
-    // Fish Audio plays here via HTML5 Audio — natural voice (no SAPI)
-    let activeTtsAudio = null;
-    if (window.neo && window.neo.onTTSPlay) {
-      window.neo.onTTSPlay(({ id, mime, data }) => {
-        try {
-          if (activeTtsAudio) {
-            try { activeTtsAudio.pause(); } catch (_) {}
-            activeTtsAudio = null;
-          }
-          const blob = new Blob([data], { type: mime || 'audio/mpeg' });
-          const url = URL.createObjectURL(blob);
-          const audio = new Audio(url);
-          activeTtsAudio = audio;
-          const done = (ok, err) => {
-            URL.revokeObjectURL(url);
-            if (activeTtsAudio === audio) activeTtsAudio = null;
-            if (window.neo.notifyTTSPlayDone) window.neo.notifyTTSPlayDone(id, ok, err);
-          };
-          unlockAudio();
-          audio.onended = () => done(true);
-          audio.onerror = () => done(false, 'audio element error');
-          const tryPlay = () => audio.play().catch((e) => {
-            // Retry once after unlock (Chromium autoplay)
-            setTimeout(() => {
-              audio.play().catch((e2) => done(false, e2 && e2.message ? e2.message : String(e2 || e)));
-            }, 50);
-          });
-          tryPlay();
-        } catch (e) {
-          if (window.neo.notifyTTSPlayDone) {
-            window.neo.notifyTTSPlayDone(id, false, e && e.message ? e.message : String(e));
-          }
-        }
-      });
-    }
-    if (window.neo && window.neo.onTTSStop) {
-      window.neo.onTTSStop(() => {
-        if (activeTtsAudio) {
-          try { activeTtsAudio.pause(); } catch (_) {}
-          activeTtsAudio = null;
-        }
-      });
-    }
+    // TTS plays in main process (Cartesia → MediaPlayer); chat is text-only for voice.
 
     function addMessage(text, role) {
       if (firstMessage) {
@@ -1000,9 +991,19 @@
     const waveCanvas = document.getElementById('wave-canvas');
     const waveCtx = waveCanvas ? waveCanvas.getContext('2d') : null;
 
+    const speakBadge = document.getElementById('speak-badge');
+    function setSpeakingUi(on) {
+      if (speakBadge) speakBadge.classList.toggle('show', !!on);
+      if (statusDot) {
+        if (on) statusDot.classList.add('speaking');
+        else statusDot.classList.remove('speaking');
+      }
+    }
+
     function showStatus(text, state) {
       statusBar.className = 'status-bar ' + (state || 'thinking');
       statusText.textContent = text;
+      setSpeakingUi(state === 'speaking');
       if (state === 'recording') {
         levelMeter.classList.remove('hidden');
       } else {
@@ -1013,6 +1014,7 @@
     function hideStatus() {
       statusBar.className = 'status-bar hidden';
       levelMeter.classList.add('hidden');
+      setSpeakingUi(false);
       if (levelFill) levelFill.style.width = '0%';
       if (waveCtx && waveCanvas) {
         waveCtx.clearRect(0, 0, waveCanvas.width, waveCanvas.height);
@@ -1023,22 +1025,33 @@
     if (window.neo.onStage) {
       window.neo.onStage(({ stage, label }) => {
         if (stage === 'done') {
+          setSpeakingUi(false);
           if (!statusBar.className.includes('error')) hideStatus();
         } else if (stage === 'recording') {
           showStatus(label || 'Listening…', 'recording');
         } else if (stage === 'speaking') {
-          showStatus(label || 'Speaking…', 'speaking');
+          showStatus(label || 'Neo · Answering…', 'speaking');
         } else if (stage === 'acting') {
-          showStatus(label || 'Clicking…', 'speaking');
+          showStatus(label || 'Clicking…', 'thinking');
         } else if (stage === 'thinking' || stage === 'capturing' || stage === 'querying' || stage === 'refining' || stage === 'transcribing') {
           showStatus(label || stage, 'thinking');
         } else if (stage === 'error') {
+          setSpeakingUi(false);
           showStatus(label || 'Error', 'error');
           setTimeout(() => {
             if (statusBar.className.includes('error')) hideStatus();
           }, 5000);
         } else {
           showStatus(label || stage, 'thinking');
+        }
+      });
+    }
+    if (window.neo.onCompanionState) {
+      window.neo.onCompanionState((state) => {
+        if (state === 'speaking') {
+          showStatus('Neo · Answering…', 'speaking');
+        } else if (state === 'idle') {
+          setSpeakingUi(false);
         }
       });
     }
@@ -1371,11 +1384,10 @@
       }
     });
 
-    // TTS: Local Windows SAPI — toggle on/off
+    // TTS: Cartesia only — toggle on/off
     const ttsToggle = document.getElementById('tts-toggle');
     const ttsIcon = document.getElementById('tts-icon');
     const ttsLabel = document.getElementById('tts-label');
-    // Voice on/off only — provider is always Fish Audio from .env (never switch to robotic local)
     let ttsState = 'on';
 
     window.neo.getSettings().then((s) => {
@@ -1394,10 +1406,10 @@
 
       if (ttsState === 'off') {
         ttsLabel.textContent = '';
-        ttsToggle.title = 'Voice off — click to enable Fish Audio';
+        ttsToggle.title = 'Voice off — click to enable Cartesia';
       } else {
-        ttsLabel.textContent = 'FISH';
-        ttsToggle.title = 'Fish Audio voice — click to mute';
+        ttsLabel.textContent = 'CARTESIA';
+        ttsToggle.title = 'Cartesia voice — click to mute';
       }
     }
 
@@ -1405,7 +1417,6 @@
       if (ttsState === 'off') {
         ttsState = 'on';
         window.neo.setSetting('ttsEnabled', true);
-        // Do not change ttsProvider — always Fish from .env
       } else {
         ttsState = 'off';
         window.neo.setSetting('ttsEnabled', false);

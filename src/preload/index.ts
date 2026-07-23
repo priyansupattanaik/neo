@@ -59,28 +59,7 @@ const api = {
     });
   },
 
-  onTTSPlay: (
-    callback: (payload: {
-      id: string;
-      mime: string;
-      data: ArrayBuffer;
-    }) => void
-  ) => {
-    ipcRenderer.on("tts:play", (_event, data) => {
-      callback(data);
-    });
-  },
-
-  onTTSStop: (callback: () => void) => {
-    ipcRenderer.on("tts:stop", () => {
-      callback();
-    });
-  },
-
-  /** Renderer finished playing a tts:play buffer */
-  notifyTTSPlayDone: (id: string, ok: boolean, error?: string) => {
-    ipcRenderer.send("tts:play-done", { id, ok, error });
-  },
+  // TTS is Cartesia-only in main (MediaPlayer); no renderer audio IPC.
 
   onVoiceTranscript: (callback: (transcript: string) => void) => {
     ipcRenderer.on("voice:transcript", (_event, transcript) => {
@@ -135,7 +114,7 @@ const api = {
     });
   },
 
-  /** Brush trail for Alt+circle explain (Neo-style ink) */
+  /** Brush trail for circle-explain (hold CapsLock by default) */
   onTrail: (
     callback: (data: {
       points: Array<{ x: number; y: number; t?: number }>;

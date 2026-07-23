@@ -11,8 +11,8 @@ import { NativeCoreClient, setActiveNativeCore } from "./native-core";
 import { localSttWorker, stopLocalSttWorker } from "../services/transcription/stt-worker";
 import { localPlanner, stopLocalPlanner } from "../services/local-planner";
 import { localVlm, stopLocalVlm } from "../services/local-vlm";
-import { stopKokoroWorker } from "../services/tts/kokoro-worker";
 import { vadWorker, stopVadWorker } from "../services/transcription/vad-worker";
+import { ttsReadiness } from "../services/tts/interface";
 import path from "path";
 import * as fs from "fs";
 import { verificationSnapshot } from "./verification-state";
@@ -406,7 +406,6 @@ function setupIPC(): void {
   });
 
   ipcMain.handle("local:readiness", async () => {
-    // Lightweight: native health + optional workers (no Kokoro force-start)
     const [native, stt, vad] = await Promise.all([
       nativeCore?.request("health", {}, 1500).catch(() => null) ?? null,
       localSttWorker().start().catch(() => null),
@@ -416,13 +415,7 @@ function setupIPC(): void {
     const vadResult = vad?.result as { offlineReady?: boolean; reason?: string } | undefined;
     const planner = localPlanner().status();
     const vlm = localVlm().status();
-    const fishKey = !!(
-      settings.get("fishAudioApiKey") ||
-      process.env.FISH_API_KEY ||
-      process.env.FISH_AUDIO_API_KEY
-    )
-      ?.toString()
-      .trim();
+    const tts = ttsReadiness(settings);
     return {
       native: { ready: native?.success === true, reason: native?.success ? undefined : "unavailable" },
       stt: {
@@ -436,10 +429,11 @@ function setupIPC(): void {
       planner: { ready: planner.available, reason: planner.reason },
       vision: { ready: vlm.available, reason: vlm.reason },
       tts: {
-        ready: true,
-        reason: fishKey ? "Fish Audio key present" : "Offline Kokoro/SAPI chain",
-        primary: fishKey ? "fish" : "offline",
-        fallback: "Kokoro → Windows SAPI",
+        ready: tts.cartesia,
+        reason: tts.cartesia
+          ? "Cartesia API key present"
+          : "Set CARTESIA_API_KEY in .env",
+        primary: tts.primary,
       },
     };
   });
@@ -614,7 +608,7 @@ app.whenReady().then(() => {
     }, 800);
   }
 
-  // Ctrl + circle brush → explain region
+  // Hold CapsLock (default) + brush → explain region
   circleExplain.start();
 
   // Display changes: rebuild overlays so bounds stay correct (cursor clamp uses live screen API)
@@ -647,7 +641,6 @@ app.on("will-quit", () => {
   void stopLocalSttWorker();
   void stopLocalPlanner();
   void stopLocalVlm();
-  void stopKokoroWorker();
   void stopVadWorker();
   setActiveNativeCore(null);
   stopCursorBuddy();

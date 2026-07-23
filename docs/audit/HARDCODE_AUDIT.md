@@ -9,9 +9,8 @@
 
 | Location | Finding | Risk | Recommended fix |
 |----------|---------|------|-----------------|
-| `src/services/tts/interface.ts` | TTS factory **forces Fish**; other providers unreachable | Config UI lists cartesia/local/etc. but they no-op / error | Align settings schema + UI with Fish-only or re-wire factory |
-| `src/services/tts/fish-audio.ts` | Default model `s2.1-pro-free`; URL `https://api.fish.audio/v1/tts` | Vendor lock; free tier may change | Keep URL in config; document model enum |
-| `src/main/settings.ts` defaults | `groqModel: "qwen/qwen3.6-27b"`, Cartesia voice UUIDs, Fish defaults | Stale models break vision (history: llama-4-scout 404) | Versioned model list; health-check on start |
+| `src/services/tts/interface.ts` | Cartesia only | — | Keep sole path |
+| `src/main/settings.ts` defaults | `groqModel: "qwen/qwen3.6-27b"`, Cartesia voice UUIDs | Stale models break vision (history: llama-4-scout 404) | Versioned model list; health-check on start |
 | `src/services/vision-models.ts` | Hardcoded NIM/Groq model ID lists + base URLs | Same | Env-driven catalogs |
 | `src/services/nvidia-nim.ts` | Prompt strings (large), `D:\\Folder` example in planner prompt | Prompt drift; path example Windows-specific | Prompt modules; OS-agnostic examples |
 | `src/main/native-core.ts` | Pipe `\\.\pipe\neo-wincore-v1` | Multi-instance conflict | Unique pipe per session/pid |
@@ -54,7 +53,7 @@
 
 | Item | Why |
 |------|-----|
-| Unused TTS modules if Fish-only permanent | Dead weight |
+| — | Unused multi-provider TTS removed |
 | `executor.ts` if never re-enabled | Dead |
 | `spatial-context.ts` if unused | Dead |
 | Stale history UI verify scripts | Misleading |
@@ -63,6 +62,4 @@
 
 | Item | Why |
 |------|-----|
-| Dual env files (project + AppData) | Caused Cartesia vs Fish conflicts historically |
-| Settings `ttsProvider` union vs Fish-only factory | Config lie |
-| neo-config `NEO_TTS_PROVIDER` kokoro/sapi vs settings fish | **Conflict between config layers** |
+| Dual env files (project + AppData) | Prefer project `.env` in dev for CARTESIA_* |

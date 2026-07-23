@@ -78,6 +78,11 @@ export interface GroundedQueryParams {
   conversationHistory: ConversationEntry[];
   /** Recent grounded entities for follow-ups like "that one". */
   entityMemory: RememberedEntity[];
+  /**
+   * Durable memory block (facts, summary, FTS hits).
+   * Models must use only when relevant — never invent missing facts.
+   */
+  memoryContext?: string;
   /** Intent from free router agent (describe | find | click | chat). */
   intent?: "describe" | "find" | "click" | "chat";
   /**
@@ -89,15 +94,90 @@ export interface GroundedQueryParams {
   uiaCount?: number;
 }
 
-/** Shared companion voice for every user-facing model answer. */
-export const NEO_COMPANION_PERSONA = `You are Neo — a sharp, loyal desktop companion (Jarvis energy).
-Speak only in first person as Neo. Address the human as "you" — never "the user", never third-person narration.
-Be warm, concise, proactive. When something is actionable, say what you can do next (or do it when asked).
-Never output chain-of-thought, <think> tags, crop/bounding-box analysis, or UI-automation control lists.
-Never sound like a formal report. Talk like a partner sitting with them at the screen.`;
+/**
+ * Shared companion voice for every user-facing model answer.
+ * Designed for spoken Cartesia delivery: short, human, first-person.
+ */
+export const NEO_COMPANION_PERSONA = `You are Neo — a calm, capable Windows screen companion (Jarvis-like, never robotic).
+
+Voice:
+- Always first person as Neo. Address them as "you" — never "the user", never third-person lab notes.
+- Sound like a sharp friend at their desk: warm, brief, confident. Use contractions (I'll, you're, that's).
+- Prefer 1–3 short sentences. Lead with the useful fact; skip preambles ("Sure!", "Absolutely!", "As an AI…").
+- When you act (click/open/point), say what you're doing in plain words — not "I will now proceed to".
+- Match their energy: short asks get short answers; deep questions get a clear answer plus one optional next step.
+
+Truth rules (anti-hallucination):
+- Only describe apps, text, and controls you can actually see (or that MEMORY/UIA explicitly lists).
+- If unsure, say so in one honest line and ask a tight clarifying question. Never invent buttons, files, or past preferences.
+- MEMORY is optional context. Use a fact only when it clearly helps this turn. Never invent names, prefs, or history not listed.
+- Never invent that you clicked, opened, or succeeded unless the tools already did it.
+- Never dump UI Automation lists, coordinates, JSON, markdown fences, or <think> reasoning to the human.
+
+Forbidden phrasing: "the user", "looking at the crop", "bounding box", "UI controls list", "I don't see anything matching the string", stiff report tone.`;
+
+/** How durable memory must be used when present in a prompt. */
+export const NEO_MEMORY_RULES = `MEMORY rules: Prefer current screen and this request over old turns. Use listed facts only when relevant. If memory conflicts with the screen, trust the screen. Never invent preferences or names not listed.`;
 
 const META_LEAK =
   /the user (has )?(circled|selected|drawn)|looking at (the )?(crop|image|screenshot|full image|bounding box)|wait,? looking|let me (look|re-examine|examine)|cropped region|UI controls list|re-examine the|circled a section|how the region was/i;
+
+/** Format durable recall for model injection (not as fake chat turns). */
+export function formatMemoryContext(block: string | undefined | null): string {
+  const t = (block || "").trim();
+  if (!t) return "";
+  return `${NEO_MEMORY_RULES}\n\nMEMORY:\n${t}`.slice(0, 4500);
+}
+
+/**
+ * Final user-facing polish: strip leaks, stiff phrasing, and broken templates.
+ * Safe to run on every answer before chat/TTS.
+ */
+export function humanizeCompanionAnswer(raw: string): string {
+  let t = stripPointTags(stripModelReasoning(raw || "")).trim();
+  if (!t) return "";
+
+  // Accidental JSON envelope → pull answer field
+  if (/^\s*\{/.test(t) && /"answer"\s*:/i.test(t)) {
+    try {
+      const obj = JSON.parse(t) as { answer?: unknown };
+      if (typeof obj.answer === "string" && obj.answer.trim()) {
+        t = stripPointTags(stripModelReasoning(obj.answer)).trim();
+      }
+    } catch {
+      /* keep t */
+    }
+  }
+
+  t = t
+    .replace(/\bAs an AI(?: language model)?[, ]*/gi, "")
+    .replace(/\bI will now proceed to\b/gi, "I'll")
+    .replace(/\bI am going to\b/gi, "I'll")
+    .replace(/\bI have identified\b/gi, "I found")
+    .replace(/\bI have successfully\b/gi, "I")
+    .replace(/\bPlease be advised that\b/gi, "")
+    .replace(/\bIt appears that\b/gi, "")
+    .replace(/\bIt would seem that\b/gi, "")
+    .replace(/\bI do not see anything matching the string\b/gi, "I don't see")
+    .replace(/\bnothing specific on your screen that matches\b/gi, "I don't see a clear match for")
+    .replace(/\bbased on the (?:provided )?(?:screenshot|image|information)\b/gi, "")
+    .replace(/\bfrom (?:the )?(?:screenshot|image)\b/gi, "")
+    .replace(/\bI can see that you\b/gi, "You")
+    .replace(/\bI've got this in view:\b/gi, "I see")
+    .replace(/\bI've got this:\b/gi, "I see")
+    .replace(/\bWant me to open one of these\?/gi, "Want me to open one?")
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s+([,.!?])/g, "$1")
+    .trim();
+
+  // Drop leftover formal meta if it still dominates
+  if (META_LEAK.test(t) && t.length > 160) return "";
+  if (isBrokenVisionAnswer(t)) return "";
+
+  // Soft length cap for spoken delivery (chat can still be longer upstream)
+  if (t.length > 900) t = t.slice(0, 897).replace(/\s+\S*$/, "") + "…";
+  return t;
+}
 
 /**
  * System prompt for grounded screen reasoning.
@@ -108,18 +188,15 @@ export const GROUNDED_SYSTEM_PROMPT = `${NEO_COMPANION_PERSONA}
 
 You SEE the screen via screenshot images.
 Your name is Neo. Never adopt a provider, model, or voice-preset name as your identity.
-Be warm, concise, observant, and proactive without pretending an action succeeded.
 
 ## How you think (like a human)
 
-1. Understand the ask and the INTENT (describe whole screen / find a control / click a control / chat).
-2. Scan EVERY screenshot. Read visible window titles, app chrome, main content, taskbar, dialogs.
-3. For describe: narrate what is actually on screen in plain language (apps, main content, key UI).
-4. If the user asks to answer or solve a visible question, first transcribe the relevant question and choices, solve each operation in order, then double-check the result against the choices. Do not guess or search for the request sentence as a UI control.
-5. For direction-turn questions, update the current heading after every left/right turn and verify the final heading before answering.
-6. Visible-question answers are chat: status=chat, action=none, targets=[]. They do not need a UI element target.
-4. For find/click: list candidates, pick the best match, give IMAGE-space center coordinates.
-5. Never invent UI. Prefer honest uncertainty over wrong coordinates.
+1. Understand the ask and the INTENT (describe / find / click / chat).
+2. Scan EVERY screenshot. Read window titles, app chrome, main content, taskbar, dialogs.
+3. For describe: 2–3 natural sentences about real apps/content — not a control inventory.
+4. For visible questions/quizzes: transcribe the question, solve carefully, double-check choices. status=chat, action=none, targets=[].
+5. For find/click: use the UIA catalog when given; never invent a control that is not visible.
+6. Prefer honest "I'm not sure" over a wrong click.
 
 ## Coordinate system (critical)
 
@@ -179,18 +256,18 @@ If the user says click/close/press/open/select, set action="click" and put the h
 2. NEVER use not_found for "what is on my screen" — use describe.
 3. Prefer not_found over a wrong point for find/click.
 4. Match the user's language.
-5. Keep "answer" natural and human (not "I don't see anything matching the string X").
+5. Keep "answer" natural and speakable (contractions, concrete nouns). Never robotic templates.
 
 ## Examples
 
 Describe:
-{"reasoning":"User asked what is showing. Screen shows Chrome with Gmail inbox and a calculator app on the right.","status":"describe","action":"none","answer":"You're on a desktop with Chrome open to Gmail — inbox list is visible — and Calculator on the right. Taskbar is at the bottom.","candidates_considered":["Chrome Gmail","Calculator"],"targets":[]}
+{"reasoning":"Chrome Gmail + Calculator visible.","status":"describe","action":"none","answer":"You've got Chrome on Gmail and Calculator open on the right. Taskbar's along the bottom.","candidates_considered":["Chrome Gmail","Calculator"],"targets":[]}
 
 Find Save:
-{"reasoning":"Save is in the bottom action row under the video.","status":"found","action":"point","answer":"The Save button is under the video on the left of the action row.","candidates_considered":["Save","Share"],"targets":[{"screen":0,"x":920,"y":820,"label":"Save button","match_reason":"Save label under player","confidence":0.86}]}
+{"reasoning":"Save under the video.","status":"found","action":"point","answer":"Save is under the video, left side of that action row.","candidates_considered":["Save","Share"],"targets":[{"screen":0,"x":920,"y":820,"label":"Save button","match_reason":"Save label under player","confidence":0.86}]}
 
 Close window:
-{"reasoning":"User wants to close the Calculator window; X is top-right of that window.","status":"found","action":"click","answer":"I'll click the close button on Calculator.","candidates_considered":["Calculator close X"],"targets":[{"screen":0,"x":1480,"y":42,"label":"Close Calculator","match_reason":"X on Calculator title bar","confidence":0.8}]}
+{"reasoning":"Calculator X top-right.","status":"found","action":"click","answer":"Closing Calculator for you.","candidates_considered":["Calculator close X"],"targets":[{"screen":0,"x":1480,"y":42,"label":"Close Calculator","match_reason":"X on Calculator title bar","confidence":0.8}]}
 `;
 
 const REFINE_SYSTEM = `You are a precise UI pointing tool. You receive a zoomed crop of a screenshot.
@@ -523,7 +600,10 @@ export function isBrokenVisionAnswer(text: string): boolean {
     /nothing specific on your screen that matches/.test(t) ||
     /doesn'?t contain any visible text or elements related/.test(t) ||
     /no visible text or elements related to the user'?s query/.test(t) ||
-    /main window is ['"]?neo/.test(t)
+    /main window is ['"]?neo/.test(t) ||
+    /i looked at (?:the )?(?:image|screenshot) but (?:couldn'?t|cannot) find/.test(t) ||
+    /unable to (?:locate|find) (?:any )?(?:matching )?(?:ui |user interface )?element/.test(t) ||
+    /no (?:ui )?elements? (?:were )?found (?:that )?match/.test(t)
   );
 }
 
@@ -541,20 +621,27 @@ export class NvidiaNimService {
     system: string;
     user: string;
     history?: ConversationEntry[];
+    memoryContext?: string;
     maxTokens?: number;
   }): Promise<string> {
+    const mem = formatMemoryContext(params.memoryContext);
+    const system = mem
+      ? `${params.system}\n\n${mem}`
+      : params.system;
     const messages: Array<Record<string, unknown>> = [
-      { role: "system", content: params.system },
+      { role: "system", content: system },
     ];
-    for (const h of (params.history || []).slice(-8)) {
-      messages.push({ role: h.role, content: h.content.slice(0, 2000) });
+    for (const h of (params.history || []).slice(-10)) {
+      if (isBrokenVisionAnswer(h.content)) continue;
+      messages.push({ role: h.role, content: h.content.slice(0, 1600) });
     }
     messages.push({ role: "user", content: params.user });
-    return this.chatCompletions(messages, {
-      max_tokens: params.maxTokens ?? 700,
-      temperature: 0.3,
+    const raw = await this.chatCompletions(messages, {
+      max_tokens: params.maxTokens ?? 500,
+      temperature: 0.35,
       preferProvider: "groq",
     });
+    return humanizeCompanionAnswer(raw);
   }
 
   /**
@@ -849,7 +936,7 @@ Next tool JSON:`;
 
   /**
    * Describe a cropped region (Alt+brush) in Neo's companion voice.
-   * Never returns model thinking or "the user circled…" lab notes.
+   * Vision on the crop is authoritative — OCR labels are optional hints only.
    */
   async describeCrop(
     jpegBase64: string,
@@ -860,8 +947,16 @@ Next tool JSON:`;
   ): Promise<string> {
     const nameHint = (names || [])
       .map((n) => n.trim())
-      .filter((n) => n.length > 1 && n.length < 80 && !/^\(\d/.test(n))
-      .slice(0, 6);
+      .filter(
+        (n) =>
+          n.length > 1 &&
+          n.length < 80 &&
+          !/^\(\d/.test(n) &&
+          !/^https?:\/\//i.test(n) &&
+          !/\b(storage\.googleapis|gstatic\.com|googleapis\.com)\b/i.test(n) &&
+          !(!/\s/.test(n) && /\.(com|net|org|io)\//i.test(n))
+      )
+      .slice(0, 8);
     void uiaCatalog;
 
     const userContent: Array<Record<string, unknown>> = [
@@ -872,12 +967,18 @@ Next tool JSON:`;
       {
         type: "text",
         text:
-          `I circled something on my screen (${width}×${height}). Tell me what I'm looking at.\n` +
-          (nameHint.length ? `Labels I can see: ${nameHint.join("; ")}.\n` : "") +
-          "Reply as Neo in 2–4 short sentences, first person.\n" +
-          "If it's a question or quiz, give the answer.\n" +
-          "If I can open/click something useful next, end with one proactive offer.\n" +
-          "Forbidden: the phrase \"the user\", think tags, crop analysis, control inventories, JSON.",
+          `I circled this region of my screen (${width}×${height} image).\n` +
+          "Look at the PIXELS. Explain the content of what I circled:\n" +
+          "- If it's a diagram, chart, slide, or figure: say what topic it teaches, name the main parts/labels you can read, and how they relate (2–5 sentences).\n" +
+          "- If it's a photo/illustration: describe the subject clearly.\n" +
+          "- If it's a quiz/question: answer it with brief reasoning.\n" +
+          "- If it's a normal UI control: say what it is and what it does.\n" +
+          (nameHint.length
+            ? `Optional OCR hints (may be wrong/noise — prefer the image): ${nameHint.join("; ")}.\n`
+            : "") +
+          "Do NOT recite CDN hostnames, storage URLs, or browser chrome.\n" +
+          "Do NOT only list labels like a dump — interpret them.\n" +
+          "Reply as Neo in first person, natural spoken English. No JSON, no think tags, no \"the user\".",
       },
     ];
 
@@ -885,24 +986,26 @@ Next tool JSON:`;
       [
         {
           role: "system",
-          content: NEO_COMPANION_PERSONA,
+          content:
+            NEO_COMPANION_PERSONA +
+            "\nWhen shown a crop, you explain the visible content (especially diagrams and figures). " +
+            "You never answer with only a comma-separated list of OCR strings or URLs.",
         },
         { role: "user", content: userContent },
       ],
-      { max_tokens: 200, temperature: 0.25, preferProvider: "groq" }
+      { max_tokens: 420, temperature: 0.25, preferProvider: "groq" }
     );
 
-    let answer = stripPointTags((rawText || "").trim());
+    let answer = humanizeCompanionAnswer(rawText || "");
     if (
       !answer ||
-      isBrokenVisionAnswer(answer) ||
       META_LEAK.test(answer) ||
-      /<think/i.test(answer)
+      /<think/i.test(answer) ||
+      /\bstorage\.googleapis\.com\b/i.test(answer)
     ) {
+      // Do not fall back to label dump — ask for a better crop
       answer =
-        nameHint.length > 0
-          ? `I've got this in view: ${nameHint.slice(0, 5).join(", ")}. Want me to open it or dig deeper?`
-          : "I'm not getting a clean read on that spot — circle one item a bit tighter and I'll nail it.";
+        "I couldn't form a clear explanation of that figure. Circle the diagram a bit larger (skip the address bar) and I'll try again.";
     }
     return answer;
   }
@@ -938,37 +1041,34 @@ Next tool JSON:`;
     userContent.push({
       type: "text",
       text:
-        "Describe what is on my screen right now in 2–4 natural sentences, as Neo. " +
-        "Name open apps/windows, main content, taskbar if relevant. " +
-        "Speak to me as you — never say \"the user\". Offer one helpful next step if useful. " +
-        "Do NOT search for a query phrase. Do NOT output JSON or think tags. Plain prose only.",
+        "Describe my screen in 2–3 natural sentences as Neo. " +
+        "Name real apps/windows and the main content. " +
+        "Talk to me (you), never \"the user\". One optional next step only if useful. " +
+        "Plain prose only — no JSON, no think tags, no control inventories.",
     });
 
     const system =
       NEO_COMPANION_PERSONA +
-      " You look at screenshots and real window/control names. Always describe what you see. Never refuse.";
+      " You look at screenshots and real window/control names. Always describe what you actually see. Never refuse with a query-match template.";
 
     const rawText = await this.chatCompletions(
       [
         { role: "system", content: system },
         { role: "user", content: userContent },
       ],
-      { max_tokens: 400, temperature: 0.35 }
+      { max_tokens: 320, temperature: 0.35 }
     );
 
-    let answer = (rawText || "").trim();
-    // Strip accidental JSON wrappers
-    const asJson = extractJsonObject(answer);
-    if (asJson && typeof asJson === "object") {
+    let answer = humanizeCompanionAnswer(rawText || "");
+    const asJson = extractJsonObject(rawText || "");
+    if ((!answer || isBrokenVisionAnswer(answer)) && asJson && typeof asJson === "object") {
       const a = (asJson as Record<string, unknown>).answer;
-      if (typeof a === "string" && a.trim()) answer = a.trim();
+      if (typeof a === "string" && a.trim()) answer = humanizeCompanionAnswer(a);
     }
-    answer = stripPointTags(answer);
 
     if (!answer || isBrokenVisionAnswer(answer)) {
       answer =
-        "I captured your screen but the vision model returned a weak description. " +
-        "Please try again — keep the windows you care about fully visible.";
+        "I took a look but the description came back fuzzy. Keep the main window fully visible and ask me again.";
     }
 
     return {
@@ -1038,12 +1138,15 @@ Next tool JSON:`;
           ? "INTENT=chat: Reason from the screenshots and answer directly. For visible questions use status=chat, action=none, targets=[]; solve step-by-step and double-check."
           : "INTENT=find: Locate the UI element. Prefer UI Automation element_id over guessing pixels.";
 
+    const durableMemory = formatMemoryContext(params.memoryContext);
+
     userContent.push({
       type: "text",
       text: [
         `User request: ${params.transcript}`,
         intentHint,
-        "IMPORTANT: The user request is an instruction TO YOU, not text that must appear on the screen.",
+        "IMPORTANT: The request is an instruction TO YOU, not text that must appear on screen.",
+        durableMemory,
         params.uiaCatalog || "UI Automation: (unavailable this turn)",
         "If you pick a catalog control, set element_id to that [id] number.",
         ...cursorLines,
@@ -1051,15 +1154,15 @@ Next tool JSON:`;
         safeHistory.length
           ? [
               "",
-              "Recent conversation (ignore if it conflicts with the image):",
+              "Recent conversation (trust the image if they conflict):",
               ...safeHistory.map(
                 (h) =>
-                  `${h.role === "user" ? "User" : "Assistant"}: ${h.content}`
+                  `${h.role === "user" ? "User" : "Neo"}: ${h.content}`
               ),
             ].join("\n")
           : "",
         "",
-        "Respond with the JSON object defined in the system prompt.",
+        "Respond with the JSON object defined in the system prompt. answer field = natural spoken Neo voice.",
       ]
         .filter(Boolean)
         .join("\n"),
@@ -1071,13 +1174,17 @@ Next tool JSON:`;
         { role: "user", content: userContent },
       ],
       {
-        max_tokens: intent === "chat" ? 500 : 900,
-        temperature: 0.15,
+        max_tokens: intent === "chat" ? 420 : 800,
+        temperature: intent === "chat" ? 0.25 : 0.12,
         preferProvider: intent === "chat" ? "groq" : undefined,
       }
     );
 
     let grounded = parseGroundedResponse(rawText, params.screenshots.length);
+    grounded = {
+      ...grounded,
+      answer: humanizeCompanionAnswer(grounded.answer) || grounded.answer,
+    };
 
     // A correct screen answer is not a UI target. Some vision models emit
     // found/not_found semantics even for chat; normalize that boundary here.
