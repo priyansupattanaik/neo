@@ -37,12 +37,16 @@ Understanding the problem (read it fully and trace the real flow before picking 
 
 ## Neo project map (read before coding)
 
-- Orchestrator: `src/main/companion.ts`
-- Multi-step: `src/agents/planner.ts`, `react.ts`, `tools.ts`, `catalog.ts`
-- Agency roster (manage consult personas + runtime crew): `src/agents/agency/` (curated; not full github.com/msitarzewski/agency-agents tree)
-- Cursor/pointer: `src/main/pointer.ts`, `src/renderer/companion-cursor/`, `src/renderer/overlay/`
-- STT/TTS: `src/services/transcription/`, `src/services/tts/`
+- Orchestrator: `src/main/companion.ts` (delegates explain/speech/refine)
+- Region explain: `src/main/region-explain.ts` · speech: `src/main/speech.ts` · refine: `src/main/vision-refine.ts`
+- Multi-step: `src/agents/agency/runtime.ts` (Agency; ReAct is compat shim), `planner.ts`, `tools.ts`
+- Agency roster (consult personas + runtime crew): `src/agents/agency/` (curated; not full agency-agents tree)
+- Cursor/pointer: `src/main/pointer.ts`, adaptive buddy in `src/main/index.ts`, `src/renderer/companion-cursor/`
+- Native: `src/main/native-core.ts` (priority queue + PID pipe `neo-wincore-v1-<pid>`)
+- STT/TTS: `src/services/transcription/`, `src/services/tts/` (Fish → Kokoro → SAPI → PS)
 - Config: `src/config/neo-config.ts`, `.env` (secrets only)
+- Maturity: `npm run verify:maturity` · audit: `docs/audit/NEO_EXECUTIVE_REPORT.md`
 - Architecture notes: `CLAUDE.md` (partially outdated brand names — prefer this file + `src/`)
 
 Dev: `npx tsc` then `npm run dev` (or `npm run dev` which compiles first).
+Gate: `npm run lint && npm run verify:maturity`.

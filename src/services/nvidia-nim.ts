@@ -89,12 +89,24 @@ export interface GroundedQueryParams {
   uiaCount?: number;
 }
 
+/** Shared companion voice for every user-facing model answer. */
+export const NEO_COMPANION_PERSONA = `You are Neo — a sharp, loyal desktop companion (Jarvis energy).
+Speak only in first person as Neo. Address the human as "you" — never "the user", never third-person narration.
+Be warm, concise, proactive. When something is actionable, say what you can do next (or do it when asked).
+Never output chain-of-thought, <think> tags, crop/bounding-box analysis, or UI-automation control lists.
+Never sound like a formal report. Talk like a partner sitting with them at the screen.`;
+
+const META_LEAK =
+  /the user (has )?(circled|selected|drawn)|looking at (the )?(crop|image|screenshot|full image|bounding box)|wait,? looking|let me (look|re-examine|examine)|cropped region|UI controls list|re-examine the|circled a section|how the region was/i;
+
 /**
  * System prompt for grounded screen reasoning.
  * Forces: understand → scan → candidates → match → locate → confidence/abstain.
  * Coordinates are ALWAYS image pixels of the attached screenshots.
  */
-export const GROUNDED_SYSTEM_PROMPT = `You are Neo, a careful and lively AI screen companion. You SEE the user's screen via screenshot images.
+export const GROUNDED_SYSTEM_PROMPT = `${NEO_COMPANION_PERSONA}
+
+You SEE the screen via screenshot images.
 Your name is Neo. Never adopt a provider, model, or voice-preset name as your identity.
 Be warm, concise, observant, and proactive without pretending an action succeeded.
 
@@ -195,23 +207,83 @@ If the crop shows a different item, neighbor, or is unclear, match=false.`;
 function extractTextContent(
   content: string | Array<{ type?: string; text?: string }> | undefined
 ): string {
-  if (typeof content === "string") return content;
-  if (Array.isArray(content)) {
-    return content
+  let raw = "";
+  if (typeof content === "string") raw = content;
+  else if (Array.isArray(content)) {
+    raw = content
       .filter((part) => part.type === "text" && typeof part.text === "string")
       .map((part) => part.text as string)
       .join("");
   }
-  return "";
+  return stripModelReasoning(raw);
+}
+
+/**
+ * Remove chain-of-thought / meta analysis some VLMs leak into user-facing text
+ * (Qwen think blocks, "The user has circled…", raw UIA dumps, etc.).
+ */
+export function stripModelReasoning(text: string): string {
+  if (!text) return "";
+  let t = String(text);
+  // Closed / open think tags
+  t = t
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/<\/?think>/gi, "")
+    .replace(/<thinking>[\s\S]*?<\/thinking>/gi, "")
+    .replace(/<\/?thinking>/gi, "")
+    .replace(/<reason>[\s\S]*?<\/reason>/gi, "")
+    .replace(/<reasoning>[\s\S]*?<\/reasoning>/gi, "")
+    .replace(/<reflection>[\s\S]*?<\/reflection>/gi, "")
+    .replace(/<think>[\s\S]*$/gi, "")
+    .replace(/<thinking>[\s\S]*$/gi, "");
+
+  // Drop leading meta monologue (entire first paragraph if formal "the user…")
+  t = t
+    .replace(
+      /^(?:okay,?\s*)?(?:wait,?\s*)?(?:the user[\s\S]*?)(?=\n\n|\n(?=[A-Z"])|$)/i,
+      ""
+    )
+    .replace(
+      /^(?:looking at|let me look|actually,? looking)[\s\S]*?(?=\n\n|$)/gim,
+      ""
+    )
+    .replace(
+      /(?:^|\n)\s*(?:UI controls (?:list|near|inside)[\s\S]*?)(?=\n\n|$)/gi,
+      "\n"
+    )
+    .replace(/(?:^|\n)\s*\[?\d+\]\s*"[^"]{0,120}"\s*/g, " ")
+    .replace(/```json[\s\S]*?```/gi, "")
+    .replace(/```[\s\S]*?```/g, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+
+  // Prefer last paragraph that does not sound like lab notes
+  const paras = t
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const useful = paras.filter((p) => !META_LEAK.test(p) && p.length > 12);
+  if (useful.length) t = useful[useful.length - 1];
+  else if (paras.length && META_LEAK.test(t)) t = "";
+
+  // Soft rewrite leftover third-person if a short clean answer remains
+  t = t
+    .replace(/\bthe user\b/gi, "you")
+    .replace(/\bThe user\b/g, "You")
+    .replace(/\byou has\b/gi, "you've")
+    .replace(/\byou have circled\b/gi, "you've got")
+    .trim();
+
+  if (META_LEAK.test(t) && t.length > 200) return "";
+  return t;
 }
 
 /** Pull first JSON object from model output (tolerates fences / leading prose). */
 export function extractJsonObject(text: string): unknown | null {
   if (!text) return null;
   // Strip chain-of-thought wrappers some models emit before the final JSON.
-  const cleaned = text
-    .replace(/<think>[\s\S]*?<\/think>/gi, "")
-    .replace(/<thinking>[\s\S]*?<\/thinking>/gi, "")
+  const cleaned = stripModelReasoning(text)
     .replace(/```json\s*/gi, "")
     .replace(/```\s*/g, "")
     .trim();
@@ -413,11 +485,12 @@ export function parseGroundedResponse(
 }
 
 export function stripPointTags(text: string): string {
-  return text
-    .replace(/\[POINT:[^\]]+\]/g, "")
-    .replace(/```json[\s\S]*?```/gi, "")
-    .replace(/```[\s\S]*?```/g, "")
-    .trim();
+  return stripModelReasoning(
+    text
+      .replace(/\[POINT:[^\]]+\]/g, "")
+      .replace(/```json[\s\S]*?```/gi, "")
+      .replace(/```[\s\S]*?```/g, "")
+  );
 }
 
 function parseLegacyPointTags(
@@ -775,7 +848,8 @@ Next tool JSON:`;
   }
 
   /**
-   * Describe a cropped region the user circled (Ctrl+brush).
+   * Describe a cropped region (Alt+brush) in Neo's companion voice.
+   * Never returns model thinking or "the user circled…" lab notes.
    */
   async describeCrop(
     jpegBase64: string,
@@ -784,6 +858,12 @@ Next tool JSON:`;
     uiaCatalog?: string,
     names?: string[]
   ): Promise<string> {
+    const nameHint = (names || [])
+      .map((n) => n.trim())
+      .filter((n) => n.length > 1 && n.length < 80 && !/^\(\d/.test(n))
+      .slice(0, 6);
+    void uiaCatalog;
+
     const userContent: Array<Record<string, unknown>> = [
       {
         type: "image_url",
@@ -791,52 +871,38 @@ Next tool JSON:`;
       },
       {
         type: "text",
-        text: `This is a cropped region (${width}x${height} px) the user circled on their screen.`,
+        text:
+          `I circled something on my screen (${width}×${height}). Tell me what I'm looking at.\n` +
+          (nameHint.length ? `Labels I can see: ${nameHint.join("; ")}.\n` : "") +
+          "Reply as Neo in 2–4 short sentences, first person.\n" +
+          "If it's a question or quiz, give the answer.\n" +
+          "If I can open/click something useful next, end with one proactive offer.\n" +
+          "Forbidden: the phrase \"the user\", think tags, crop analysis, control inventories, JSON.",
       },
     ];
-    if (uiaCatalog) {
-      userContent.push({
-        type: "text",
-        text:
-          "UI controls near/inside this region:\n" +
-          uiaCatalog +
-          "\nPrefer these real names when explaining.",
-      });
-    }
-    if (names?.length) {
-      userContent.push({
-        type: "text",
-        text: "Likely control names: " + names.join(", "),
-      });
-    }
-    userContent.push({
-      type: "text",
-      text:
-        "Understand what the user circled and help with the visible content. " +
-        "If it contains a question, quiz, equation, puzzle, or answer choices, solve it and state the answer with brief reasoning. " +
-        "Otherwise explain what the UI is and what it does; for a control, say what activating it would do. " +
-        "Read only what is visible, do not invent missing details, and do not search for the user's request text. Plain prose only, no JSON.",
-    });
 
     const rawText = await this.chatCompletions(
       [
         {
           role: "system",
-          content:
-            "You are Neo, a lively screen companion. The user circled visible content. Explain it or solve it when it is a question. " +
-            "Your name is Neo; never present the voice preset as your identity.",
+          content: NEO_COMPANION_PERSONA,
         },
         { role: "user", content: userContent },
       ],
-      { max_tokens: 420, temperature: 0.2, preferProvider: "groq" }
+      { max_tokens: 200, temperature: 0.25, preferProvider: "groq" }
     );
 
     let answer = stripPointTags((rawText || "").trim());
-    if (!answer || isBrokenVisionAnswer(answer)) {
+    if (
+      !answer ||
+      isBrokenVisionAnswer(answer) ||
+      META_LEAK.test(answer) ||
+      /<think/i.test(answer)
+    ) {
       answer =
-        names && names.length
-          ? `That looks related to: ${names.slice(0, 5).join(", ")}.`
-          : "I can see the area you circled, but I need another look — try again with a clearer circle.";
+        nameHint.length > 0
+          ? `I've got this in view: ${nameHint.slice(0, 5).join(", ")}. Want me to open it or dig deeper?`
+          : "I'm not getting a clean read on that spot — circle one item a bit tighter and I'll nail it.";
     }
     return answer;
   }
@@ -872,18 +938,15 @@ Next tool JSON:`;
     userContent.push({
       type: "text",
       text:
-        "Describe what is visible on the user's screen right now in 2 to 4 natural sentences. " +
-        "Name open apps/windows from the UI list and screenshot, main content, and the taskbar if relevant. " +
-        "Speak like a helpful friend looking over their shoulder. " +
-        "Do NOT search for the phrase of a question. Do NOT say you cannot match a query. " +
-        "Do NOT output JSON. Plain prose only.",
+        "Describe what is on my screen right now in 2–4 natural sentences, as Neo. " +
+        "Name open apps/windows, main content, taskbar if relevant. " +
+        "Speak to me as you — never say \"the user\". Offer one helpful next step if useful. " +
+        "Do NOT search for a query phrase. Do NOT output JSON or think tags. Plain prose only.",
     });
 
     const system =
-      "You are Neo, a lively screen companion. Your name is Neo; never adopt a voice-preset name as your identity. " +
-      "You look at screenshots and UI Automation names. " +
-      "Always describe visible UI using real app/window names when provided. Never refuse. " +
-      "Never say the screen does not match a user question. Ignore Neo chat chrome.";
+      NEO_COMPANION_PERSONA +
+      " You look at screenshots and real window/control names. Always describe what you see. Never refuse.";
 
     const rawText = await this.chatCompletions(
       [

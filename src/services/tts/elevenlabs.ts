@@ -5,7 +5,7 @@ import * as path from "path";
 import * as os from "os";
 
 /**
- * UNUSED by createTTSProvider (Cartesia-only). Kept for optional re-enable.
+ * UNUSED by createTTSProvider (Fish → Kokoro → SAPI chain). Kept for optional re-enable.
  * ElevenLabs TTS — matches macOS version's ElevenLabsTTSClient.
  * Uses eleven_flash_v2_5 for low-latency streaming.
  */

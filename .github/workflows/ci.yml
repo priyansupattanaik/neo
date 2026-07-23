@@ -23,4 +23,11 @@ jobs:
 
       - run: npm run lint
 
+      # Structural maturity gate (Agency, circle strip, unique pipe, modular companion)
+      - run: npm run verify:maturity
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
       - run: npm run package

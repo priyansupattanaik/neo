@@ -60,13 +60,4 @@ function defaultBlockVks(circleVk: number): number[] {
   return [CTRL, SHIFT, ALT].filter(value => value !== circleVk);
 }
 
-function vkName(vk: number): string {
-  if (vk === 0x11) return "Ctrl";
-  if (vk === 0x12) return "Alt";
-  if (vk === 0x10) return "Shift";
-  if (vk === 0x14) return "CapsLock";
-  if (vk === 0x5b) return "Win";
-  return `VK_0x${vk.toString(16)}`;
-}
-
 export const keyMonitor = new KeyMonitor();

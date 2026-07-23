@@ -1,5 +1,5 @@
 /**
- * UNUSED by createTTSProvider (Cartesia-only). Kept for optional re-enable.
+ * UNUSED by createTTSProvider (Fish → Kokoro → SAPI chain). Kept for optional re-enable.
  * Free TTS providers (no paid API keys).
  * - WinRtTTS: Windows.Media.SpeechSynthesis (Win10/11, usually less robotic)
  * - Falls back to classic SAPI LocalTTS

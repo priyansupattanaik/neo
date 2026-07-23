@@ -14,7 +14,9 @@
     "lint": "eslint src/ --ext .ts,.tsx",
     "lint:fix": "eslint src/ --ext .ts,.tsx --fix",
     "typecheck": "tsc --noEmit",
-    "verify:interactions": "tsc && node scripts/verify-interactions.js"
+    "verify:interactions": "tsc && node scripts/verify-interactions.js",
+    "verify:maturity": "tsc && node scripts/verify-maturity.js",
+    "verify:core": "tsc && node scripts/verify-agency.js && node scripts/verify-circle-strip.js && node scripts/verify-config.js && node scripts/verify-maturity.js"
   },
   "keywords": [
     "ai",

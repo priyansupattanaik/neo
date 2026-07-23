@@ -4,8 +4,9 @@ const net = require('node:net');
 const path = require('node:path');
 
 const executable = process.env.NEO_NATIVE_EXE || path.resolve('native/Neo.WinCore/bin/Debug/net8.0/Neo.WinCore.exe');
-const pipePath = '\\\\.\\pipe\\neo-wincore-v1';
-const child = spawn(executable, [], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+const pipeName = process.env.NEO_NATIVE_PIPE || `neo-wincore-v1-test-${process.pid}`;
+const pipePath = `\\\\.\\pipe\\${pipeName}`;
+const child = spawn(executable, ['--pipe', pipeName], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
 let stderr = '';
 child.stderr.on('data', chunk => { stderr += chunk; });
 
@@ -56,5 +57,5 @@ function request(socket, payload) {
   const shutdown = await request(socket, { protocolVersion: 1, requestId: 'stop-1', command: 'shutdown', payload: {} });
   assert.equal(shutdown.success, true); socket.end();
   await new Promise((resolve, reject) => child.once('exit', code => code === 0 ? resolve() : reject(new Error(`exit ${code}: ${stderr}`))));
-  console.log('PASS  native pipe health, rejection, WinEvent lifecycle, bounded PCM playback, and shutdown');
+  console.log('PASS  native pipe (unique name) health, rejection, WinEvent lifecycle, bounded PCM playback, and shutdown');
 })().catch(error => { child.kill(); console.error(error); process.exitCode = 1; });

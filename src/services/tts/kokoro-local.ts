@@ -5,7 +5,7 @@ import { NativeSapiTTS } from "./native-sapi";
 export class KokoroLocalTTS implements TTSProvider {
   private cancelled = false;
   private fallback = new NativeSapiTTS();
-  async speak(text: string): Promise<void> {
+  async speak(text: string, _opts?: unknown): Promise<void> {
     this.stop();
     this.cancelled = false;
     const clean = (text || "").replace(/\s+/g, " ").trim();

@@ -8,7 +8,8 @@ namespace Neo.WinCore;
 internal static class Protocol
 {
     public const int Version = 1;
-    public const string PipeName = "neo-wincore-v1";
+    /** Default when no --pipe arg; Electron passes a PID-scoped name. */
+    public const string DefaultPipeName = "neo-wincore-v1";
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     public static string Process(string line, out bool shutdown)

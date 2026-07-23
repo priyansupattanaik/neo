@@ -119,10 +119,11 @@ export class HotkeyManager {
     if (!native) return;
     this.nativePollBusy = true;
     try {
+      // Short timeout; native-core priority queue elevates this over UIA work
       const response = await native.request<{ events: Array<{ id: string; type: "down" | "up" }> }>(
         "get_hotkey_state",
         {},
-        1200
+        800
       );
       if (!response.success || !response.result) return;
       this.nativePollFailures = 0;

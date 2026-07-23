@@ -114,6 +114,22 @@ export class ScreenCapture {
   /**
    * Capture the primary screen only.
    */
+  /**
+   * Capture only the display under a desktop DIP point (faster for circle-explain).
+   */
+  async captureDisplayAt(dipX: number, dipY: number): Promise<ScreenshotResult[]> {
+    const all = await this.captureAllScreens();
+    if (all.length <= 1) return all;
+    const hit = all.find(
+      (s) =>
+        dipX >= s.bounds.x &&
+        dipY >= s.bounds.y &&
+        dipX < s.bounds.x + s.bounds.width &&
+        dipY < s.bounds.y + s.bounds.height
+    );
+    return hit ? [hit] : all;
+  }
+
   async capturePrimaryScreen(): Promise<ScreenshotResult | null> {
     const results = await this.captureAllScreens();
     return results[0] || null;

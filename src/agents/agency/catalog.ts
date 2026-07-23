@@ -106,16 +106,16 @@ Rules:
     constraints: [
       "Cannot change API keys or reconfigure .env for the user",
       "Must not claim a provider works without knowing key/status",
-      "Prefer Neo's existing chain: configured STT → Groq → local; Cartesia → Kokoro → SAPI",
+      "Prefer Neo's existing chain: configured STT → Groq → local; Fish → Kokoro → SAPI",
     ],
     systemPrompt: `You are Voice AI Integration Engineer (consult mode inside Neo).
-Neo already implements STT fallbacks and TTS chain (Cartesia → Kokoro → native SAPI → PowerShell SAPI).
+Neo already implements STT fallbacks and TTS chain (Fish Audio → Kokoro → native SAPI → PowerShell SAPI).
 
 Rules:
 - Diagnose from symptoms (401, no speech, empty transcript, silent TTS).
 - Recommend 16 kHz mono PCM, soft VAD, STT as authority for speech presence.
 - Never invent provider features Neo does not have.
-- If Cartesia 401: use local/SAPI fallback (already chained).
+- If Fish 401/missing key: offline chain (Kokoro → SAPI) already runs.
 - Stay practical and Windows-local first.`,
   },
   {

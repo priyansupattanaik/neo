@@ -10,7 +10,7 @@ export interface LocalTTSOptions {
 }
 
 /**
- * UNUSED by createTTSProvider (Cartesia-only). Still used as EdgeTTS fallback.
+ * Used as last-resort PowerShell SAPI fallback in createTTSProvider chain.
  * Local TTS using Windows SAPI via PowerShell.
  * Free, offline, low latency. Prefer natural installed voices when available.
  */
@@ -22,7 +22,7 @@ export class LocalTTS implements TTSProvider {
     this.rate = opts?.rate ?? 3;
   }
 
-  async speak(text: string): Promise<void> {
+  async speak(text: string, _opts?: unknown): Promise<void> {
     this.stop();
     const clean = (text || "").replace(/\s+/g, " ").trim();
     if (!clean) return;

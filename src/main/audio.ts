@@ -198,9 +198,6 @@ export class AudioCapture {
           traceLog("audio", "renderer compatibility voice processing");
           const pcm = Buffer.from(audioData);
           diagnostic = this.diagnostics.begin(pcm, { ...meta, traceId, preRollMs: neoConfig().localAudio.sttPreRollMs, postRollMs: neoConfig().localAudio.sttPostRollMs });
-          const durationMs =
-            meta?.durationMs ??
-            Math.round((pcm.length / 2 / 16000) * 1000);
           const rms = meta?.rms ?? computePcmRms(pcm);
 
           if (pcm.length < 1600) {
@@ -300,75 +297,18 @@ export class AudioCapture {
     pcmBuffer: Buffer,
     forceLocal = false
   ): Promise<string> {
+    // Single configured provider only — no multi-provider fallback chain
     const segments = segmentPcm16(pcmBuffer);
-    const order = forceLocal
-      ? (["faster-whisper-local"] as const)
-      : this.sttFallbackOrder();
-    traceLog("stt", `providers=${order.join("→")} segments=${segments.length}`);
-
     const transcripts: string[] = [];
     for (const segment of segments) {
-      transcripts.push(await this.transcribeSegmentWithFallback(segment, order));
+      const provider = forceLocal
+        ? new FasterWhisperLocalProvider()
+        : createTranscriptionProvider(this.settings);
+      await provider.start();
+      provider.sendAudio(segment);
+      transcripts.push(await provider.stop());
     }
     return mergeTranscriptionSegments(transcripts);
-  }
-
-  /** Preferred STT first, then free/local fallbacks so voice never dies on one 401. */
-  private sttFallbackOrder(): string[] {
-    const primary = String(this.settings.get("transcriptionProvider") || "groq");
-    const groqKey = (this.settings.get("groqApiKey") || process.env.GROQ_API_KEY || "").trim();
-    const order: string[] = [primary];
-    if (primary !== "groq" && groqKey) order.push("groq");
-    if (primary !== "faster-whisper-local") order.push("faster-whisper-local");
-    if (primary !== "whisper-local") order.push("whisper-local");
-    return [...new Set(order)];
-  }
-
-  private makeSttProvider(name: string): ReturnType<typeof createTranscriptionProvider> {
-    if (name === "faster-whisper-local") return new FasterWhisperLocalProvider();
-    if (name === "whisper-local") {
-      const { WhisperLocalProvider } = require("../services/transcription/whisper-local");
-      return new WhisperLocalProvider();
-    }
-    if (name === "groq") {
-      const { GroqWhisperProvider } = require("../services/transcription/groq");
-      return new GroqWhisperProvider(
-        this.settings.get("groqApiKey") || process.env.GROQ_API_KEY || ""
-      );
-    }
-    if (name === "assemblyai") {
-      const { AssemblyAIProvider } = require("../services/transcription/assemblyai");
-      return new AssemblyAIProvider(this.settings.get("assemblyaiApiKey"));
-    }
-    if (name === "openai") {
-      const { OpenAITranscriptionProvider } = require("../services/transcription/openai");
-      return new OpenAITranscriptionProvider(this.settings.get("openaiApiKey"));
-    }
-    return createTranscriptionProvider(this.settings);
-  }
-
-  private async transcribeSegmentWithFallback(
-    segment: Buffer,
-    order: readonly string[]
-  ): Promise<string> {
-    let lastError: unknown;
-    for (const name of order) {
-      try {
-        const provider = this.makeSttProvider(name);
-        await provider.start();
-        provider.sendAudio(segment);
-        return await provider.stop();
-      } catch (error) {
-        lastError = error;
-        console.warn(
-          `[Neo] STT ${name} failed; trying next fallback:`,
-          error instanceof Error ? error.message : error
-        );
-      }
-    }
-    throw lastError instanceof Error
-      ? lastError
-      : new Error(String(lastError || "All STT providers failed"));
   }
 
   private notifyChat(channel: string, data: unknown): void {

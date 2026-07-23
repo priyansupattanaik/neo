@@ -78,12 +78,12 @@ const defaults: SettingsSchema = {
   elevenlabsApiKey: "",
   cartesiaApiKey: "",
   fishAudioApiKey: "",
-  fishAudioModel: "s2-pro",
+  fishAudioModel: "s2.1-pro-free",
   fishAudioVoiceId: "",
-  /** Default groq (free Whisper); falls back in createTranscriptionProvider. */
+  /** Default groq (free Whisper). */
   transcriptionProvider: "faster-whisper-local",
   ttsEnabled: true,
-  /** Fish Audio when FISH_API_KEY is set; otherwise local SAPI chain. */
+  /** Fish Audio only — no robotic SAPI fallback. */
   ttsProvider: "fish",
   elevenlabsVoiceId: "kPzsL2i3teMYv0FxEYQ6",
   openaiTtsVoice: "alloy",
@@ -172,7 +172,7 @@ function readEnvSettings(env: Record<string, string>): Partial<SettingsSchema> {
     elevenlabsApiKey: env.ELEVENLABS_API_KEY || "",
     cartesiaApiKey: env.CARTESIA_API_KEY || "",
     fishAudioApiKey: env.FISH_API_KEY || env.FISH_AUDIO_API_KEY || "",
-    fishAudioModel: env.FISH_AUDIO_MODEL || env.FISH_MODEL || "s2-pro",
+    fishAudioModel: env.FISH_AUDIO_MODEL || env.FISH_MODEL || "s2.1-pro-free",
     fishAudioVoiceId: env.FISH_AUDIO_VOICE_ID || env.FISH_REFERENCE_ID || "",
     transcriptionProvider: normalizeTranscriptionProvider(
       env.TRANSCRIPTION_PROVIDER

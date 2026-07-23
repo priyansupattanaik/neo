@@ -12,12 +12,29 @@ if (args.Contains("--self-test", StringComparer.OrdinalIgnoreCase))
     return RunSelfTest();
 }
 
-Console.WriteLine(JsonSerializer.Serialize(new { service = "Neo.WinCore", protocolVersion = Protocol.Version, pipe = Protocol.PipeName, state = "starting" }));
+// Unique pipe per Electron parent: --pipe neo-wincore-v1-<pid>
+// Avoids two Neo instances fighting over the same named pipe.
+var pipeName = Protocol.DefaultPipeName;
+for (var i = 0; i < args.Length - 1; i++)
+{
+    if (string.Equals(args[i], "--pipe", StringComparison.OrdinalIgnoreCase) &&
+        !string.IsNullOrWhiteSpace(args[i + 1]))
+    {
+        var candidate = args[i + 1].Trim();
+        // Guard: alnum + dash only, keep short
+        if (candidate.Length is >= 4 and <= 80 &&
+            candidate.All(c => char.IsLetterOrDigit(c) || c is '-' or '_'))
+            pipeName = candidate;
+        break;
+    }
+}
+
+Console.WriteLine(JsonSerializer.Serialize(new { service = "Neo.WinCore", protocolVersion = Protocol.Version, pipe = pipeName, state = "starting" }));
 var stopping = false;
 while (!stopping)
 {
     await using var pipe = new NamedPipeServerStream(
-        Protocol.PipeName,
+        pipeName,
         PipeDirection.InOut,
         1,
         PipeTransmissionMode.Byte,

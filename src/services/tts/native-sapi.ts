@@ -3,7 +3,7 @@ import { TTSProvider } from "./interface";
 
 export class NativeSapiTTS implements TTSProvider {
   private cancelled = false;
-  async speak(text: string): Promise<void> {
+  async speak(text: string, _opts?: unknown): Promise<void> {
     this.stop();
     const clean = (text || "").replace(/\s+/g, " ").trim();
     if (!clean) return;

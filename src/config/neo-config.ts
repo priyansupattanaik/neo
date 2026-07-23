@@ -83,8 +83,10 @@ export function neoConfig() {
       /** Slight offset so tip sits just off the native cursor tip */
       offsetX: envNum("NEO_BUDDY_OFFSET_X", 12),
       offsetY: envNum("NEO_BUDDY_OFFSET_Y", 4),
-      /** Poll interval for following native cursor (ms). */
+      /** Poll interval while cursor is moving (ms). */
       followMs: envNum("NEO_CURSOR_FOLLOW_MS", 16),
+      /** Slower poll while cursor is idle (ms) — saves CPU, still snappy. */
+      followIdleMs: envNum("NEO_CURSOR_FOLLOW_IDLE_MS", 48),
       /** Re-assert always-on-top every N ticks. */
       promoteEveryTicks: envNum("NEO_CURSOR_PROMOTE_TICKS", 40),
       /** Min pixel delta before calling setBounds (reduces flicker). */
@@ -92,11 +94,11 @@ export function neoConfig() {
     },
 
     mouse: {
-      // Fast human-like flight — snappy defaults, still curved
-      minDurationMs: envNum("NEO_MOUSE_MIN_MS", 90),
-      maxDurationMs: envNum("NEO_MOUSE_MAX_MS", 420),
-      minSteps: envNum("NEO_MOUSE_MIN_STEPS", 10),
-      maxSteps: envNum("NEO_MOUSE_MAX_STEPS", 36),
+      // Snappy pointer — lower latency feel
+      minDurationMs: envNum("NEO_MOUSE_MIN_MS", 50),
+      maxDurationMs: envNum("NEO_MOUSE_MAX_MS", 280),
+      minSteps: envNum("NEO_MOUSE_MIN_STEPS", 6),
+      maxSteps: envNum("NEO_MOUSE_MAX_STEPS", 24),
     },
 
     memory: {
@@ -145,9 +147,10 @@ export function neoConfig() {
       vadThreshold: envNumRange("NEO_VAD_THRESHOLD", 0.5, 0.05, 0.95),
       vadMinSpeechMs: envNumRange("NEO_VAD_MIN_SPEECH_MS", 180, 30, 5000, true),
       vadMinSilenceMs: envNumRange("NEO_VAD_MIN_SILENCE_MS", 550, 30, 10000, true),
-      ttsMode: envEnum("NEO_TTS_MODE", "local", ["local", "external"] as const),
-      ttsProvider: envEnum("NEO_TTS_PROVIDER", "kokoro", ["kokoro", "sapi"] as const),
-      ttsFallback: envEnum("NEO_TTS_FALLBACK", "sapi", ["sapi"] as const),
+      ttsMode: envEnum("NEO_TTS_MODE", "external", ["local", "external"] as const),
+      /** Must match settings.ts TTS providers */
+      ttsProvider: envEnum("NEO_TTS_PROVIDER", "fish", ["fish", "fish-audio", "kokoro", "sapi", "local", "cartesia"] as const),
+      ttsFallback: envEnum("NEO_TTS_FALLBACK", "sapi", ["sapi", "kokoro", "local"] as const),
     },
 
     localModels: {

@@ -11,7 +11,7 @@ import { NativeCoreClient, setActiveNativeCore } from "./native-core";
 import { localSttWorker, stopLocalSttWorker } from "../services/transcription/stt-worker";
 import { localPlanner, stopLocalPlanner } from "../services/local-planner";
 import { localVlm, stopLocalVlm } from "../services/local-vlm";
-import { kokoroWorker, stopKokoroWorker } from "../services/tts/kokoro-worker";
+import { stopKokoroWorker } from "../services/tts/kokoro-worker";
 import { vadWorker, stopVadWorker } from "../services/transcription/vad-worker";
 import path from "path";
 import * as fs from "fs";
@@ -33,11 +33,12 @@ let companion: CompanionManager;
 let nativeCore: NativeCoreClient | null = null;
 let audioCapture: AudioCapture;
 const circleExplain = new CircleExplainService();
-let cursorBuddyInterval: ReturnType<typeof setInterval> | null = null;
+let cursorBuddyTimer: ReturnType<typeof setTimeout> | null = null;
 let lastBuddyX = Number.NaN;
 let lastBuddyY = Number.NaN;
 let buddyTick = 0;
 let buddyFailCount = 0;
+let buddyRunning = false;
 
 function createCompanionCursorWindow(): BrowserWindow {
   const cfg = neoConfig().cursor;
@@ -131,65 +132,68 @@ function promoteCompanionCursor(win: BrowserWindow): void {
 
 /**
  * Follow native cursor with ONE small topmost window.
- * Fixes: dual-cursor (no overlay buddy), stuck center (bounds clamp + recreate),
- * taskbar z-order (screen-saver always-on-top + periodic promote).
+ * Adaptive poll: fast while moving, idleMs when still (CPU savings).
+ * Fixes: dual-cursor, stuck center, taskbar z-order.
  */
 function startCursorBuddy(): void {
-  const cfg = neoConfig().cursor;
   if (!companionCursorWin || companionCursorWin.isDestroyed()) {
     companionCursorWin = createCompanionCursorWindow();
     lastBuddyX = Number.NaN;
     lastBuddyY = Number.NaN;
     buddyFailCount = 0;
   }
-  if (cursorBuddyInterval) return;
+  if (buddyRunning) return;
 
   buddyTick = 0;
-  cursorBuddyInterval = setInterval(() => {
+  buddyRunning = true;
+
+  const tick = (): void => {
+    if (!buddyRunning) return;
+    const c = neoConfig().cursor;
+    let nextMs = c.followIdleMs;
+
     if (!companionCursorWin || companionCursorWin.isDestroyed()) {
-      // Auto-heal destroyed window
       if (settings.get("cursorBuddyEnabled") !== false) {
         companionCursorWin = createCompanionCursorWindow();
         lastBuddyX = Number.NaN;
         lastBuddyY = Number.NaN;
       }
+      cursorBuddyTimer = setTimeout(tick, c.followIdleMs);
       return;
     }
 
     try {
       const point = screen.getCursorScreenPoint();
-      const pos = clampBuddyPos(point.x + cfg.offsetX, point.y + cfg.offsetY);
-      const eps = cfg.moveEpsilon;
-
-      // Skip no-op moves (reduces flicker / stuck-redraw bugs on Windows)
-      if (
+      const pos = clampBuddyPos(point.x + c.offsetX, point.y + c.offsetY);
+      const eps = c.moveEpsilon;
+      const idle =
         !Number.isNaN(lastBuddyX) &&
         Math.abs(pos.x - lastBuddyX) < eps &&
-        Math.abs(pos.y - lastBuddyY) < eps
-      ) {
-        // still promote occasionally so taskbar/apps don't bury us
+        Math.abs(pos.y - lastBuddyY) < eps;
+
+      if (idle) {
         buddyTick++;
-        if (buddyTick % cfg.promoteEveryTicks === 0) {
+        if (buddyTick % c.promoteEveryTicks === 0) {
           promoteCompanionCursor(companionCursorWin);
         }
-        return;
+        nextMs = c.followIdleMs;
+      } else {
+        lastBuddyX = pos.x;
+        lastBuddyY = pos.y;
+        companionCursorWin.setBounds(
+          { x: pos.x, y: pos.y, width: c.width, height: c.height },
+          false
+        );
+        buddyTick++;
+        if (buddyTick % c.promoteEveryTicks === 0) {
+          promoteCompanionCursor(companionCursorWin);
+        }
+        buddyFailCount = 0;
+        nextMs = c.followMs;
       }
-
-      lastBuddyX = pos.x;
-      lastBuddyY = pos.y;
-      // setBounds is more reliable than setPosition for transparent topmost wins
-      companionCursorWin.setBounds(
-        { x: pos.x, y: pos.y, width: cfg.width, height: cfg.height },
-        false
-      );
-
-      buddyTick++;
-      if (buddyTick % cfg.promoteEveryTicks === 0) {
-        promoteCompanionCursor(companionCursorWin);
-      }
-      buddyFailCount = 0;
     } catch (err) {
       buddyFailCount++;
+      nextMs = c.followIdleMs;
       if (buddyFailCount >= 30) {
         console.warn(
           "[Neo] Companion cursor failed repeatedly — recreating",
@@ -204,13 +208,18 @@ function startCursorBuddy(): void {
         buddyFailCount = 0;
       }
     }
-  }, cfg.followMs);
+
+    cursorBuddyTimer = setTimeout(tick, nextMs);
+  };
+
+  tick();
 }
 
 function stopCursorBuddy(): void {
-  if (cursorBuddyInterval) {
-    clearInterval(cursorBuddyInterval);
-    cursorBuddyInterval = null;
+  buddyRunning = false;
+  if (cursorBuddyTimer) {
+    clearTimeout(cursorBuddyTimer);
+    cursorBuddyTimer = null;
   }
   if (companionCursorWin && !companionCursorWin.isDestroyed()) {
     try {
@@ -244,7 +253,7 @@ function createOverlayWindows(): BrowserWindow[] {
 
 function createOverlayWindow(
   display: Electron.Display,
-  displayIndex: number
+  _displayIndex: number
 ): BrowserWindow {
   const { x, y, width, height } = display.bounds;
 
@@ -397,24 +406,41 @@ function setupIPC(): void {
   });
 
   ipcMain.handle("local:readiness", async () => {
-    const [native, stt, kokoro, vad] = await Promise.all([
+    // Lightweight: native health + optional workers (no Kokoro force-start)
+    const [native, stt, vad] = await Promise.all([
       nativeCore?.request("health", {}, 1500).catch(() => null) ?? null,
       localSttWorker().start().catch(() => null),
-      kokoroWorker().start().catch(() => null),
       vadWorker().start().catch(() => null),
     ]);
     const sttResult = stt?.result as { offlineReady?: boolean; reason?: string } | undefined;
-    const kokoroResult = kokoro?.result as { offlineReady?: boolean; reason?: string } | undefined;
     const vadResult = vad?.result as { offlineReady?: boolean; reason?: string } | undefined;
     const planner = localPlanner().status();
     const vlm = localVlm().status();
+    const fishKey = !!(
+      settings.get("fishAudioApiKey") ||
+      process.env.FISH_API_KEY ||
+      process.env.FISH_AUDIO_API_KEY
+    )
+      ?.toString()
+      .trim();
     return {
       native: { ready: native?.success === true, reason: native?.success ? undefined : "unavailable" },
-      stt: { ready: stt?.success === true && sttResult?.offlineReady === true, reason: sttResult?.reason || stt?.structuredError?.code },
-      vad: { ready: vad?.success === true && vadResult?.offlineReady === true, reason: vadResult?.reason || vad?.structuredError?.code },
+      stt: {
+        ready: stt?.success === true && sttResult?.offlineReady === true,
+        reason: sttResult?.reason || stt?.structuredError?.code,
+      },
+      vad: {
+        ready: vad?.success === true && vadResult?.offlineReady === true,
+        reason: vadResult?.reason || vad?.structuredError?.code,
+      },
       planner: { ready: planner.available, reason: planner.reason },
       vision: { ready: vlm.available, reason: vlm.reason },
-      tts: { ready: kokoro?.success === true && kokoroResult?.offlineReady === true, reason: kokoroResult?.reason || kokoro?.structuredError?.code, fallback: "Windows SAPI" },
+      tts: {
+        ready: true,
+        reason: fishKey ? "Fish Audio key present" : "Offline Kokoro/SAPI chain",
+        primary: fishKey ? "fish" : "offline",
+        fallback: "Kokoro → Windows SAPI",
+      },
     };
   });
   ipcMain.handle("verification:state", async () => {

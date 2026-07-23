@@ -7,7 +7,7 @@ import * as os from "os";
 const MAX_CHARS = 4000; // OpenAI limit is 4096, leave margin
 
 /**
- * UNUSED by createTTSProvider (Cartesia-only). Kept for optional re-enable.
+ * UNUSED by createTTSProvider (Fish → Kokoro → SAPI chain). Kept for optional re-enable.
  * OpenAI TTS — uses the /v1/audio/speech endpoint.
  * Voices: alloy, ash, ballad, coral, echo, fable, onyx, nova, sage, shimmer
  * Auto-chunks long text and dynamically calculates playback duration.

@@ -59,10 +59,27 @@ const api = {
     });
   },
 
-  onTTSPlay: (callback: (audioData: ArrayBuffer) => void) => {
+  onTTSPlay: (
+    callback: (payload: {
+      id: string;
+      mime: string;
+      data: ArrayBuffer;
+    }) => void
+  ) => {
     ipcRenderer.on("tts:play", (_event, data) => {
       callback(data);
     });
+  },
+
+  onTTSStop: (callback: () => void) => {
+    ipcRenderer.on("tts:stop", () => {
+      callback();
+    });
+  },
+
+  /** Renderer finished playing a tts:play buffer */
+  notifyTTSPlayDone: (id: string, ok: boolean, error?: string) => {
+    ipcRenderer.send("tts:play-done", { id, ok, error });
   },
 
   onVoiceTranscript: (callback: (transcript: string) => void) => {

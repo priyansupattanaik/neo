@@ -1,26 +1,29 @@
 import { BrowserWindow } from "electron";
 import {
   ScreenCapture,
-  ScreenshotResult,
-  cropDisplayRect,
-  cropScreenshotRegion,
   mapCursorToScreens,
 } from "./screenshot";
 import { SettingsStore } from "./settings";
 import {
   NvidiaNimService,
   RememberedEntity,
-  GroundedTarget,
   stripPointTags,
   isBrokenVisionAnswer,
   GroundedResponse,
 } from "../services/nvidia-nim";
-import { createTTSProvider } from "../services/tts/interface";
-import { cleanSpeechText } from "../services/tts/text-cleanup";
+import type { ScreenshotResult } from "./screenshot";
 import { localPlanner } from "../services/local-planner";
 import { localVlm } from "../services/local-vlm";
 import { classifyIntent, AgentIntent } from "../agents/intent";
 import { logCrewAgent, stageLabel } from "../agents/crew";
+import { finishWithSpeech as speakAnswer } from "./speech";
+import { runExplainRegion, looksLikeQuestionText } from "./region-explain";
+import { refineAndVerifyTargets } from "./vision-refine";
+import {
+  hideNeoWindows,
+  restoreWindows,
+  sleep,
+} from "./window-helpers";
 import {
   isMultiStepCommand,
   isScreenReasoningRequest,
@@ -35,7 +38,7 @@ import {
   closeActiveWindow,
   displayLocalToAbsolute,
 } from "./input-control";
-import { clickAt, clearOverlayPointer, flyPointerTo } from "./pointer";
+import { clickAt, flyPointerTo } from "./pointer";
 import {
   applyDisplaySpaceHeuristics,
   applyImageSpaceHeuristics,
@@ -176,10 +179,10 @@ export class CompanionManager {
     if (!trimmed) {
       return "I didn't catch that — try again.";
     }
-    // Semantic FTS recall — short timeout so voice/chat never hangs on memory
+    // Semantic FTS recall — short timeout (latency); empty if slow
     const memoryRecall = await Promise.race([
       this.durableMemory.recallForQuery(trimmed).catch(() => ""),
-      new Promise<string>((resolve) => setTimeout(() => resolve(""), 600)),
+      new Promise<string>((resolve) => setTimeout(() => resolve(""), 180)),
     ]);
     if (this.pendingClarification && /^(?:yes|continue|proceed|do that|open it|next)$/i.test(trimmed)) {
       trimmed = this.pendingClarification.resumeCommand;
@@ -194,7 +197,7 @@ export class CompanionManager {
     // Identity is local, instant, and independent of a vision provider.
     if (/\b(who are you|what(?:'s| is) your name|tell me your name)\b/i.test(trimmed)) {
       const answer =
-        "I'm Neo — your lively screen companion. I can understand what is visible, explain or solve what you circle, point to controls, and carry out clear desktop actions. Say “list agents” for the Agency roster.";
+        "I'm Neo — your personal screen companion. I watch the desktop with you, circle-and-explain anything you highlight, point at controls, and run multi-step tasks on my own when you ask. Think of me as Jarvis for Windows.";
       await this.rememberTurn(trimmed, answer);
       const spoken = await this.finishWithSpeech(answer);
       return spoken.answer;
@@ -796,7 +799,7 @@ export class CompanionManager {
           );
           return { ...t, x: fixed.x, y: fixed.y };
         });
-        const refined = await this.refineAndVerifyTargets(
+        const refined = await refineAndVerifyTargets(
           ai,
           seeded,
           screenshots,
@@ -916,120 +919,11 @@ export class CompanionManager {
   private async finishWithSpeech(
     answer: string
   ): Promise<{ answer: string; speaking: boolean }> {
-    const ttsOn = this.settings.get("ttsEnabled");
-    if (ttsOn && answer) {
-      this.broadcastStage("speaking", stageLabel("speak"));
-      logCrewAgent("Speak", `provider=${this.settings.get("ttsProvider")} (async)`);
-      const speakText = cleanSpeechText(answer, 280);
-      void (async () => {
-        try {
-          // createTTSProvider already chains Cartesia → Kokoro → SAPI → PowerShell
-          const tts = createTTSProvider(this.settings);
-          await tts.speak(speakText);
-          logCrewAgent("Speak", `finished (${this.settings.get("ttsProvider")})`);
-        } catch (err: unknown) {
-          // Absolute last resort if the chain itself threw
-          try {
-            const { LocalTTS } = await import("../services/tts/local");
-            await new LocalTTS({ rate: 2 }).speak(speakText);
-          } catch {
-            logCrewAgent(
-              "Speak",
-              `TTS failed: ${err instanceof Error ? err.message : err}`
-            );
-            this.broadcastStage(
-              "error",
-              "Voice playback failed; the text response is still available"
-            );
-          }
-        } finally {
-          this.broadcastStage("done", "");
-        }
-      })();
-      return { answer, speaking: true };
-    }
-    return { answer, speaking: false };
-  }
-
-  private async refineAndVerifyTargets(
-    ai: NvidiaNimService,
-    targets: GroundedTarget[],
-    screenshots: ScreenshotResult[],
-    userQuery: string,
-    opts: { verify: boolean }
-  ): Promise<Array<{ x: number; y: number; label: string; screen: number }>> {
-    const v = cfg().vision;
-    const eligible = targets
-      .filter((t) => t.confidence >= v.minPointConfidence)
-      .slice(0, 2); // cap work for speed
-
-    const results = await Promise.all(
-      eligible.map(async (tag) => {
-        const shot = screenshots[tag.screen];
-        if (!shot) return null;
-
-        const imgW = shot.imageDimensions.width;
-        const imgH = shot.imageDimensions.height;
-        let x = clamp(Math.round(tag.x), 0, imgW - 1);
-        let y = clamp(Math.round(tag.y), 0, imgH - 1);
-        let refinedOk = false;
-
-        for (const cropSize of v.refineCropSizes) {
-          try {
-            const crop = cropScreenshotRegion(shot, x, y, cropSize);
-            const refined = await ai.refinePoint(
-              crop.data,
-              crop.claudeSize.w,
-              crop.claudeSize.h,
-              tag.label,
-              userQuery
-            );
-            if (!refined) continue;
-            const imgX = crop.origin.x + refined.x / crop.pxPerImageDim;
-            const imgY = crop.origin.y + refined.y / crop.pxPerImageDim;
-            x = clamp(Math.round(imgX), 0, imgW - 1);
-            y = clamp(Math.round(imgY), 0, imgH - 1);
-            refinedOk = true;
-            break;
-          } catch {
-            /* try next crop size */
-          }
-        }
-
-        if (!refinedOk && tag.confidence < v.minUnrefinedConfidence) {
-          return null;
-        }
-
-        // Verify at most once, and only when refine did not already lock the point
-        if (opts.verify && !refinedOk) {
-          try {
-            const verifyCrop = cropScreenshotRegion(shot, x, y, 220);
-            const verdict = await ai.verifyTarget(
-              verifyCrop.data,
-              verifyCrop.claudeSize.w,
-              verifyCrop.claudeSize.h,
-              tag.label,
-              userQuery
-            );
-            if (!verdict.match && tag.confidence < 0.7) {
-              return null;
-            }
-          } catch {
-            // Network/verify errors: keep refined or high-confidence pass-1
-            if (!refinedOk && tag.confidence < v.minUnrefinedConfidence) {
-              return null;
-            }
-          }
-        }
-
-        return { x, y, label: tag.label, screen: tag.screen };
-      })
-    );
-
-    return results.filter(
-      (r): r is { x: number; y: number; label: string; screen: number } =>
-        r !== null
-    );
+    return speakAnswer(answer, {
+      ttsEnabled: this.settings.get("ttsEnabled"),
+      settings: this.settings,
+      broadcastStage: (stage, label) => this.broadcastStage(stage, label),
+    });
   }
 
   /**
@@ -1179,7 +1073,7 @@ export class CompanionManager {
 
   /**
    * Explain a screen region the user circled (configured hold-key + brush trail).
-   * Uses UIA elements inside the box + a vision crop for understanding.
+   * Implementation lives in region-explain.ts.
    */
   async explainRegion(opts: {
     x: number;
@@ -1188,146 +1082,18 @@ export class CompanionManager {
     height: number;
     path?: Array<{ x: number; y: number }>;
   }): Promise<string> {
-    if (!this.canUseCloud() && !localVlm().status().available) {
-        throw new Error(
-          "Local vision is not installed. Configure NEO_LLAMA_SERVER and NEO_VLM_MODEL, or explicitly configure a cloud vision provider."
-        );
-      }
-
-    this.broadcastStage("querying", "Reading circled area…");
-    const uia = await scanUiAutomation({ maxElements: cfg().uia.maxElements });
-    const inBox = uia.elements.filter((e) =>
-      elementIntersectsBox(e, opts.x, opts.y, opts.width, opts.height)
+    return runExplainRegion(
+      {
+        canUseCloud: () => this.canUseCloud(),
+        getAI: () => this.getAI(),
+        screenCapture: this.screenCapture,
+        broadcastStage: (stage, label) => this.broadcastStage(stage, label),
+        rememberTurn: (user, assistant) => this.rememberTurn(user, assistant),
+        finishWithSpeech: (answer) => this.finishWithSpeech(answer),
+      },
+      opts
     );
-    const catalog = formatUiaForPrompt(inBox.length ? inBox : uia.elements, 40);
-    let regionText = inBox.map(element => element.name).filter(Boolean).join("\n");
-    if (!looksLikeQuestionText(regionText)) {
-      try {
-        const ocr = await scanScreenOcr({ maxBoxes: 100 });
-        const text = ocr.boxes.filter(box => box.cx >= opts.x && box.cy >= opts.y && box.cx <= opts.x + opts.width && box.cy <= opts.y + opts.height).map(box => box.text).join("\n");
-        if (text.length > regionText.length) regionText = text;
-      } catch (error) {
-        logCrewAgent("Perceive", `region OCR unavailable: ${error instanceof Error ? error.message : error}`);
-      }
-    }
-
-    const hidden: BrowserWindow[] = [];
-    try {
-      hideNeoWindows(hidden);
-      await sleep(40);
-      const shots = await this.screenCapture.captureAllScreens();
-      restoreWindows(hidden);
-
-      // Prefer shot that contains the box center
-      const cx = opts.x + opts.width / 2;
-      const cy = opts.y + opts.height / 2;
-      const shot =
-        shots.find(
-          (s) =>
-            cx >= s.bounds.x &&
-            cy >= s.bounds.y &&
-            cx < s.bounds.x + s.bounds.width &&
-            cy < s.bounds.y + s.bounds.height
-        ) || shots[0];
-      if (!shot) throw new Error("Could not capture screen for region.");
-
-      const crop = cropDisplayRect(shot, {
-        x: opts.x,
-        y: opts.y,
-        width: opts.width,
-        height: opts.height,
-      });
-
-      this.broadcastStage("querying", "Understanding selection…");
-      const ai = this.canUseCloud() ? this.getAI() : null;
-      let answer = "";
-      if (looksLikeQuestionText(regionText) && localPlanner().status().available) {
-        this.broadcastStage("querying", "Solving visible question locally…");
-        answer = await localPlanner().answerText(regionText).catch((error) => {
-          logCrewAgent("Plan", `local question reasoning unavailable: ${error instanceof Error ? error.message : error}`);
-          return null;
-        }) || "";
-      }
-
-      const localShot = crop
-        ? { ...shot, data: crop.data, imageDimensions: { width: crop.w, height: crop.h }, bounds: { x: 0, y: 0, width: crop.w, height: crop.h }, _source: undefined }
-        : shot;
-      updateVerificationState({ vlmUsed: true });
-      const localAnswer = answer ? null : await localVlm().query({
-        transcript: "Explain the selected screen region.",
-        screenshots: [localShot],
-        cursorOnScreens: [],
-        conversationHistory: [],
-        entityMemory: [],
-        intent: "chat",
-        uiaCatalog: catalog,
-        uiaCount: inBox.length,
-      }).catch((error) => {
-        logCrewAgent("Perceive", `local VLM region fallback unavailable: ${error instanceof Error ? error.message : error}`);
-        return null;
-      });
-      answer = localAnswer?.answer || "";
-
-      if (!answer && ai && crop) {
-        answer = await ai.describeCrop(
-          crop.data,
-          crop.w,
-          crop.h,
-          catalog,
-          inBox.map((e) => e.name).filter(Boolean).slice(0, 12)
-        );
-      } else if (!answer && ai) {
-        const grounded = await ai.describeScreen([shot], catalog);
-        answer = grounded.answer;
-      }
-
-      if (!answer || isBrokenVisionAnswer(answer)) {
-        if (inBox.length) {
-          answer = `In that area I can see: ${inBox
-            .map((e) => e.name || e.type)
-            .filter(Boolean)
-            .slice(0, 8)
-            .join(", ")}.`;
-        } else {
-          answer =
-            "I captured the area you circled but couldn't identify a clear control. Try a tighter circle.";
-        }
-      }
-
-      // Never fly a second Neo mark into the circle center — that is the
-      // duplicate-cursor bug (buddy already sits on the OS cursor; brush marks the region).
-      clearOverlayPointer();
-
-      await this.rememberTurn(`[circled region ${Math.round(opts.width)}×${Math.round(opts.height)}]`, answer);
-
-      const spoken = await this.finishWithSpeech(answer);
-      return spoken.answer;
-    } finally {
-      restoreWindows(hidden);
-      this.broadcastStage("done", "");
-    }
   }
-}
-
-function looksLikeQuestionText(text: string): boolean {
-  const normalized = text.toLowerCase();
-  return text.trim().length >= 30 && (normalized.includes("?") || /\b(question|which|what|where|when|who|how)\b/.test(normalized));
-}
-
-function elementIntersectsBox(
-  e: UiaElement,
-  bx: number,
-  by: number,
-  bw: number,
-  bh: number
-): boolean {
-  const ex0 = e.x;
-  const ey0 = e.y;
-  const ex1 = e.x + e.width;
-  const ey1 = e.y + e.height;
-  const bx1 = bx + bw;
-  const by1 = by + bh;
-  return ex0 < bx1 && ex1 > bx && ey0 < by1 && ey1 > by;
 }
 
 function intentLabel(intent: AgentIntent): string {
@@ -1355,42 +1121,6 @@ function defaultAnswer(
   return "I looked at your screen but couldn't form a clear answer.";
 }
 
-function hideNeoWindows(bucket: BrowserWindow[]): void {
-  for (const win of BrowserWindow.getAllWindows()) {
-    if (win.isDestroyed() || !win.isVisible()) continue;
-    // Keep overlays + companion cursor; hide chat / settings only.
-    const url = win.webContents.getURL();
-    if (url.includes("overlay") || url.includes("companion-cursor")) continue;
-    try {
-      win.hide();
-      bucket.push(win);
-    } catch {
-      /* ignore */
-    }
-  }
-}
-
-function restoreWindows(bucket: BrowserWindow[]): void {
-  while (bucket.length) {
-    const win = bucket.pop();
-    if (win && !win.isDestroyed()) {
-      try {
-        win.showInactive();
-      } catch {
-        /* ignore */
-      }
-    }
-  }
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
-}
-
-function clamp(n: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, n));
-}
-
 /** Human teaching line: what control + why it matches the ask. */
 function explainClickWhy(
   query: string,
@@ -1411,19 +1141,6 @@ function explainClickWhy(
   return `Focusing “${name}” (${type}) for “${query}”.`;
 }
 
-function stepWhy(op: string, label: string, detail: string): string {
-  if (op === "open") {
-    if (/\{q\}|search\?|results\?/i.test(detail + label) || /https?:\/\//i.test(detail)) {
-      return "opened the target URL / search page";
-    }
-    return "launch so the app is in front";
-  }
-  if (op === "type") return "entered text into the focused field";
-  if (op === "hotkey") return "keyboard shortcut to focus a field";
-  if (op === "click") return "activate the matching on-screen control";
-  if (op === "find") return "point at the matching control";
-  return detail && detail.length < 80 ? detail : "";
-}
 export function extractUserFact(text: string): { name: string; type: string; value: string } | null {
   const match = text.trim().match(/^(?:actually[, ]+|remember that\s+)?my\s+([a-z][a-z0-9 _-]{0,60}?)\s+is\s+(.{1,500})$/i);
   if (!match) return null;

@@ -859,6 +859,64 @@
       });
     }
 
+    // Unlock autoplay after first user gesture (needed for Fish HTML5 Audio after async LLM)
+    let audioUnlocked = false;
+    function unlockAudio() {
+      if (audioUnlocked) return;
+      try {
+        const silent = new Audio();
+        silent.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+        silent.volume = 0.01;
+        silent.play().then(() => { audioUnlocked = true; }).catch(() => {});
+      } catch (_) {}
+    }
+    document.addEventListener('pointerdown', unlockAudio, { once: true, capture: true });
+    document.addEventListener('keydown', unlockAudio, { once: true, capture: true });
+
+    // Fish Audio plays here via HTML5 Audio — natural voice (no SAPI)
+    let activeTtsAudio = null;
+    if (window.neo && window.neo.onTTSPlay) {
+      window.neo.onTTSPlay(({ id, mime, data }) => {
+        try {
+          if (activeTtsAudio) {
+            try { activeTtsAudio.pause(); } catch (_) {}
+            activeTtsAudio = null;
+          }
+          const blob = new Blob([data], { type: mime || 'audio/mpeg' });
+          const url = URL.createObjectURL(blob);
+          const audio = new Audio(url);
+          activeTtsAudio = audio;
+          const done = (ok, err) => {
+            URL.revokeObjectURL(url);
+            if (activeTtsAudio === audio) activeTtsAudio = null;
+            if (window.neo.notifyTTSPlayDone) window.neo.notifyTTSPlayDone(id, ok, err);
+          };
+          unlockAudio();
+          audio.onended = () => done(true);
+          audio.onerror = () => done(false, 'audio element error');
+          const tryPlay = () => audio.play().catch((e) => {
+            // Retry once after unlock (Chromium autoplay)
+            setTimeout(() => {
+              audio.play().catch((e2) => done(false, e2 && e2.message ? e2.message : String(e2 || e)));
+            }, 50);
+          });
+          tryPlay();
+        } catch (e) {
+          if (window.neo.notifyTTSPlayDone) {
+            window.neo.notifyTTSPlayDone(id, false, e && e.message ? e.message : String(e));
+          }
+        }
+      });
+    }
+    if (window.neo && window.neo.onTTSStop) {
+      window.neo.onTTSStop(() => {
+        if (activeTtsAudio) {
+          try { activeTtsAudio.pause(); } catch (_) {}
+          activeTtsAudio = null;
+        }
+      });
+    }
+
     function addMessage(text, role) {
       if (firstMessage) {
         welcome?.remove();
@@ -1317,38 +1375,37 @@
     const ttsToggle = document.getElementById('tts-toggle');
     const ttsIcon = document.getElementById('tts-icon');
     const ttsLabel = document.getElementById('tts-label');
-    // States: 'off' | 'local'
-    let ttsState = 'local';
+    // Voice on/off only — provider is always Fish Audio from .env (never switch to robotic local)
+    let ttsState = 'on';
 
     window.neo.getSettings().then((s) => {
-      if (!s.ttsEnabled) ttsState = 'off';
-      else ttsState = 'local';
+      ttsState = s.ttsEnabled === false ? 'off' : 'on';
       updateTTSUI();
     });
 
     const ttsIconPaths = {
       off: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>',
-      local: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 010 7.07"/><path d="M19.07 4.93a10 10 0 010 14.14"/>',
+      on: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 010 7.07"/><path d="M19.07 4.93a10 10 0 010 14.14"/>',
     };
 
     function updateTTSUI() {
-      ttsIcon.innerHTML = ttsIconPaths[ttsState] || ttsIconPaths.local;
-      ttsToggle.className = 'tts-btn' + (ttsState === 'local' ? ' active-local' : '');
+      ttsIcon.innerHTML = ttsIconPaths[ttsState] || ttsIconPaths.on;
+      ttsToggle.className = 'tts-btn' + (ttsState === 'on' ? ' active-local' : '');
 
       if (ttsState === 'off') {
         ttsLabel.textContent = '';
-        ttsToggle.title = 'Neo voice is off — click to enable local speech';
+        ttsToggle.title = 'Voice off — click to enable Fish Audio';
       } else {
-        ttsLabel.textContent = 'NEO VOICE';
-        ttsToggle.title = 'Neo voice — click to mute';
+        ttsLabel.textContent = 'FISH';
+        ttsToggle.title = 'Fish Audio voice — click to mute';
       }
     }
 
     ttsToggle.addEventListener('click', () => {
       if (ttsState === 'off') {
-        ttsState = 'local';
+        ttsState = 'on';
         window.neo.setSetting('ttsEnabled', true);
-        window.neo.setSetting('ttsProvider', 'local');
+        // Do not change ttsProvider — always Fish from .env
       } else {
         ttsState = 'off';
         window.neo.setSetting('ttsEnabled', false);

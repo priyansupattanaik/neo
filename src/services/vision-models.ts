@@ -81,18 +81,8 @@ export const GROQ_VISION_MODELS: VisionModelInfo[] = [
   {
     id: "qwen/qwen3.6-27b",
     label: "Qwen 3.6 27B (Groq · vision)",
-    note: "Current Groq multimodal default",
+    note: "Primary Groq multimodal",
     recommended: true,
-  },
-  {
-    id: "meta-llama/llama-4-scout-17b-16e-instruct",
-    label: "Llama 4 Scout 17B (Groq)",
-    note: "May be deprecated on free tier",
-  },
-  {
-    id: "meta-llama/llama-4-maverick-17b-128e-instruct",
-    label: "Llama 4 Maverick 17B (Groq)",
-    note: "May be deprecated on free tier",
   },
 ];
 

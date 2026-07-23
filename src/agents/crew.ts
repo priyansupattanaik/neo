@@ -9,12 +9,11 @@
  * │  (router)   │    │  (vision)    │    │ (cursor/UI) │    │   (TTS)    │
  * └─────────────┘    └──────────────┘    └─────────────┘    └────────────┘
  *
- * Multi-step / task intents use ReAct (src/agents/react.ts):
- *   Plan tools → executeTool → observe (UIA) → verify → recover → (LLM replan)
+ * Multi-step / task intents use Agency runtime (src/agents/agency/runtime.ts):
+ *   Plan tools → executeTool → observe (UIA) → verify → recover → (optional LLM replan)
  */
 
 import { AgentIntent, classifyIntent, IntentResult } from "./intent";
-import { currentTraceId } from "../main/trace";
 
 export type CrewStage =
   | "intent"

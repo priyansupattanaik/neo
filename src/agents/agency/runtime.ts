@@ -300,7 +300,12 @@ export async function runAgencyAgent(
     }
   }
 
-  const finalObservation = await observeQuick();
+  // Skip extra full rescan when last step already observed (latency)
+  const lastObs = logs.at(-1)?.observation;
+  const finalObservation =
+    lastObs && logs.at(-1)?.call.tool !== "done"
+      ? lastObs
+      : await observeQuick();
   const ok = agencyOverallOk(logs);
   const summary = buildSummary(goal, logs, ok);
 
