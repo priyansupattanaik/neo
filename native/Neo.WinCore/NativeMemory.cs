@@ -45,6 +45,7 @@ internal static class NativeMemory
                     File.Copy(DatabasePath, backupPath, false);
                 }
                 db.Exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;" + Schema);
+                EnsureFts(db);
                 return new { path = DatabasePath, schemaVersion = CurrentSchemaVersion, integrity = IntegrityValue(db), recovered = false, backupPath };
             }
             catch (Exception error) when (existed && IsCorruption(error))
@@ -53,6 +54,7 @@ internal static class NativeMemory
                 MoveDatabaseFiles(corruptPath);
                 using var db = Open();
                 db.Exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;" + Schema);
+                EnsureFts(db);
                 return new { path = DatabasePath, schemaVersion = CurrentSchemaVersion, integrity = IntegrityValue(db), recovered = true, backupPath = corruptPath };
             }
         }
@@ -112,9 +114,78 @@ internal static class NativeMemory
         var id = Guid.NewGuid().ToString("N");
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         using var db = Open();
+        EnsureFts(db);
         db.Execute("INSERT INTO messages(id,session_id,role,content,created_at,token_estimate,trace_id,provider,model) VALUES(?,?,?,?,?,?,?,?,?)", id, sessionId, role, content, now, Math.Max(1, content.Length / 4), traceId ?? "", provider ?? "", model ?? "");
+        db.Execute("INSERT INTO messages_fts(message_id,session_id,role,content,created_at) VALUES(?,?,?,?,?)", id, sessionId, role, content, now);
         db.Execute("UPDATE sessions SET updated_at=? WHERE id=?", now, sessionId);
         return new { id, sessionId, role, createdAt = now };
+    }
+
+    /// <summary>
+    /// Keyword / FTS semantic search across all past messages (all sessions).
+    /// Used so the agent can recall facts from prior turns without a frontend history UI.
+    /// </summary>
+    public static object SearchMessages(string query, int limit)
+    {
+        Initialize();
+        limit = Math.Clamp(limit, 1, 50);
+        var match = BuildFtsMatch(query);
+        if (match.Length == 0) return new { count = 0, messages = Array.Empty<object>() };
+        using var db = Open();
+        EnsureFts(db);
+        List<string[]> rows;
+        try
+        {
+            rows = db.Query(
+                "SELECT f.role, f.content, f.session_id, f.created_at, f.message_id FROM messages_fts f WHERE messages_fts MATCH ? ORDER BY bm25(messages_fts) LIMIT ?",
+                match, (long)limit);
+        }
+        catch
+        {
+            // Fallback: LIKE scan when FTS MATCH fails on odd tokens
+            var like = "%" + query.Trim() + "%";
+            if (like.Length < 3) return new { count = 0, messages = Array.Empty<object>() };
+            rows = db.Query(
+                "SELECT role, content, session_id, created_at, id FROM messages WHERE content LIKE ? ORDER BY created_at DESC LIMIT ?",
+                like, (long)limit);
+        }
+        return new
+        {
+            count = rows.Count,
+            messages = rows.Select(row => new
+            {
+                role = row[0],
+                content = row[1],
+                sessionId = row[2],
+                createdAt = long.Parse(row[3]),
+                id = row[4],
+            }).ToArray()
+        };
+    }
+
+    private static string BuildFtsMatch(string query)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return "";
+        var tokens = query
+            .ToLowerInvariant()
+            .Split(new[] { ' ', '\t', '\r', '\n', ',', '.', '?', '!', ';', ':', '"', '\'', '(', ')', '[', ']', '{', '}', '/', '\\', '|', '@', '#', '$', '%', '^', '&', '*', '+', '=', '<', '>', '~', '`' }, StringSplitOptions.RemoveEmptyEntries)
+            .Where(t => t.Length >= 2 && t.All(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_'))
+            .Distinct()
+            .Take(12)
+            .Select(t => "\"" + t.Replace("\"", "") + "\"")
+            .ToArray();
+        return tokens.Length == 0 ? "" : string.Join(" OR ", tokens);
+    }
+
+    private static void EnsureFts(Database db)
+    {
+        db.Exec("CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(content, role UNINDEXED, session_id UNINDEXED, message_id UNINDEXED, created_at UNINDEXED, tokenize='porter unicode61');");
+        var ftsCount = long.Parse(db.Query("SELECT COUNT(*) FROM messages_fts").FirstOrDefault()?[0] ?? "0");
+        var msgCount = long.Parse(db.Query("SELECT COUNT(*) FROM messages").FirstOrDefault()?[0] ?? "0");
+        if (msgCount > 0 && ftsCount == 0)
+        {
+            db.Exec("INSERT INTO messages_fts(message_id,session_id,role,content,created_at) SELECT id,session_id,role,content,created_at FROM messages;");
+        }
     }
 
     public static object GetMessages(string sessionId, int limit)
@@ -204,13 +275,17 @@ internal static class NativeMemory
     }
     public static object DeleteSession(string sessionId)
     {
-        using var db = Open(); db.Execute("DELETE FROM sessions WHERE id=?", sessionId);
+        using var db = Open();
+        try { db.Execute("DELETE FROM messages_fts WHERE session_id=?", sessionId); } catch { /* fts optional */ }
+        db.Execute("DELETE FROM sessions WHERE id=?", sessionId);
         return new { deleted = sqlite3_changes(db.Handle) > 0, sessionId };
     }
 
     public static object ClearAll()
     {
-        using var db = Open(); db.Exec("DELETE FROM sessions; DELETE FROM entities; DELETE FROM tasks; DELETE FROM action_events; DELETE FROM application_profiles;");
+        using var db = Open();
+        db.Exec("DELETE FROM sessions; DELETE FROM entities; DELETE FROM tasks; DELETE FROM action_events; DELETE FROM application_profiles;");
+        try { db.Exec("DELETE FROM messages_fts;"); } catch { /* fts may not exist yet */ }
         return new { cleared = true };
     }
 

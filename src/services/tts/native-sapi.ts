@@ -10,7 +10,11 @@ export class NativeSapiTTS implements TTSProvider {
     const native = getActiveNativeCore();
     if (!native) throw new Error("Native SAPI is unavailable");
     this.cancelled = false;
-    const response = await native.request("speak_sapi", { text: clean, rate: Number(process.env.NEO_TTS_RATE || 2), volume: 100 });
+    const response = await native.request(
+      "speak_sapi",
+      { text: clean, rate: Number(process.env.NEO_TTS_RATE || 2), volume: 100 },
+      8000
+    );
     if (!response.success) throw new Error(response.structuredError?.message || "SAPI speech failed");
     while (!this.cancelled) {
       await new Promise(resolve => setTimeout(resolve, 50));

@@ -32,8 +32,9 @@ export function loadDotEnvFile(envPath: string): Record<string, string> {
         value = value.slice(1, -1);
       }
 
-      values[key] = value;
-      // File fills gaps; OS/process env wins if already set
+    values[key] = value;
+      // Later loadDotEnvFile callers can pass force via process.env overwrite for selected keys.
+      // Default: file fills gaps; OS/process env wins if already set.
       if (process.env[key] === undefined || process.env[key] === "") {
         process.env[key] = value;
       }

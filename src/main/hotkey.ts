@@ -30,6 +30,8 @@ export class HotkeyManager {
   private ensureChatReady: (() => Promise<void>) | null = null;
   private nativePollTimer: ReturnType<typeof setInterval> | null = null;
   private nativePollBusy = false;
+  private nativePollFailures = 0;
+  private nativePollBackoffUntil = 0;
   private activeTraceId: string | null = null;
   private nativeCaptureHandler: ((wavPath: string, dictation: boolean, metadata: NativeCaptureResult) => Promise<{ error?: string }>) | null = null;
 
@@ -85,14 +87,18 @@ export class HotkeyManager {
           const response = await native.request("register_hotkeys", { hotkeys: [
             { id: "push_to_talk", keys: parseHotkeyKeys(pttCombo) },
             { id: "dictation", keys: parseHotkeyKeys(dictationCombo) },
-          ] });
+          ] }, 3000);
           if (!response.success) throw new Error(response.structuredError?.message || "native registration failed");
-          this.nativePollTimer = setInterval(() => void this.pollNativeHotkeys(), 20);
-          console.log(`[Neo] Native hold-to-talk registered: ${pttCombo}; dictation toggle: ${dictationCombo}`);
+          // 50ms is enough for hold detection; 20ms flooded the pipe under vision/TTS load
+          this.nativePollTimer = setInterval(() => void this.pollNativeHotkeys(), 50);
           return;
         } catch (error) {
-          if (attempt === 9) console.warn("[Neo] Native hotkeys unavailable; enabling explicit toggle compatibility mode:", error instanceof Error ? error.message : error);
-          else await new Promise(resolve => setTimeout(resolve, 100));
+          if (attempt === 9) {
+            console.warn(
+              "[Neo] Native hold-to-talk unavailable; using toggle hotkeys:",
+              error instanceof Error ? error.message : error
+            );
+          } else await new Promise(resolve => setTimeout(resolve, 150));
         }
       }
     }
@@ -103,18 +109,23 @@ export class HotkeyManager {
     const pttOk = globalShortcut.register(pttCombo, () => void this.toggleRecording());
     const dictOk = globalShortcut.register(dictationCombo, () => void this.toggleDictation());
     if (!pttOk) console.error(`[Neo] Failed to register PTT hotkey: ${pttCombo}`);
-    else console.log(`[Neo] PTT compatibility hotkey registered: ${pttCombo} (toggle)`);
     if (!dictOk) console.error(`[Neo] Failed to register dictation hotkey: ${dictationCombo}`);
   }
 
   private async pollNativeHotkeys(): Promise<void> {
     if (this.nativePollBusy) return;
+    if (Date.now() < this.nativePollBackoffUntil) return;
     const native = getActiveNativeCore();
     if (!native) return;
     this.nativePollBusy = true;
     try {
-      const response = await native.request<{ events: Array<{ id: string; type: "down" | "up" }> }>("get_hotkey_state", {}, 500);
+      const response = await native.request<{ events: Array<{ id: string; type: "down" | "up" }> }>(
+        "get_hotkey_state",
+        {},
+        1200
+      );
       if (!response.success || !response.result) return;
+      this.nativePollFailures = 0;
       for (const event of response.result.events) {
         if (event.id === "push_to_talk") {
           if (event.type === "down" && !this.isRecording) await this.startNativeCapture(false);
@@ -124,8 +135,20 @@ export class HotkeyManager {
           else await this.startNativeCapture(true);
         }
       }
-    } catch (error) {
-      console.warn("[Neo] Native hotkey poll failed:", error instanceof Error ? error.message : error);
+    } catch {
+      this.nativePollFailures += 1;
+      // Back off so timeouts do not spam the console or starve other native commands
+      const delay = Math.min(8000, 400 * this.nativePollFailures);
+      this.nativePollBackoffUntil = Date.now() + delay;
+      if (this.nativePollFailures === 1 || this.nativePollFailures % 20 === 0) {
+        console.warn(
+          `[Neo] Native hotkey poll timed out (x${this.nativePollFailures}); toggle hotkeys still work`
+        );
+      }
+      if (this.nativePollFailures >= 8 && this.nativePollTimer) {
+        clearInterval(this.nativePollTimer);
+        this.nativePollTimer = null;
+      }
     } finally {
       this.nativePollBusy = false;
     }
@@ -196,13 +219,11 @@ export class HotkeyManager {
       setVoiceBusy(true); // pause circle-explain so Ctrl+Shift+Space never arms trail
       this.broadcastRecording(true);
       this.broadcastStage("recording", "Listening… press hotkey again to stop");
-      console.log("[Neo] Push-to-talk: recording started");
     } else {
       this.isRecording = false;
       setVoiceBusy(false);
       this.broadcastRecording(false);
       this.broadcastStage("transcribing", "Processing your voice…");
-      console.log("[Neo] Push-to-talk: recording stopped");
     }
   }
 
@@ -221,11 +242,6 @@ export class HotkeyManager {
       }
     });
 
-    if (this.isDictating) {
-      console.log("[Neo] Dictation: recording started");
-    } else {
-      console.log("[Neo] Dictation: recording stopped");
-    }
   }
 
   private broadcastRecording(isRecording: boolean): void {

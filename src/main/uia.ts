@@ -74,7 +74,6 @@ export async function scanUiAutomation(opts?: {
         elements.push({ id: elements.length, name: row.name || row.automationId || `(${row.controlType || "control"})`, type: row.controlType || "Unknown", automationId: row.automationId || "", className: row.className || "", x: tl.x, y: tl.y, width: Math.max(1, br.x - tl.x), height: Math.max(1, br.y - tl.y), cx: center.x, cy: center.y, physCx: Math.round(centerX), physCy: Math.round(centerY), runtimeId: row.runtimeId || "", source: "uia" });
       }
       const ms = Date.now() - t0;
-      console.log(`[UIA/native] scanned ${elements.length} elements in ${ms}ms`);
       return { elements, ms };
     } catch (error) {
       console.warn("[Neo] Native UIA scan unavailable; using explicit PowerShell compatibility path:", error instanceof Error ? error.message : error);
@@ -257,7 +256,6 @@ try {
       });
     }
 
-    console.log(`[UIA] scanned ${elements.length} elements in ${ms}ms`);
     return { elements, ms };
   } catch (err) {
     const ms = Date.now() - t0;
@@ -423,7 +421,6 @@ public class Click2 {
   try {
     const out = (await runPs(script, 20000)).trim();
     const method = (out.match(/method=(\w+)/) || [])[1] || out || "unknown";
-    console.log(`[UIA] invoke "${el.name}" -> ${method}`);
     return { ok: true, method, detail: out };
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);

@@ -9,6 +9,7 @@ import { BrowserWindow, screen } from "electron";
 import { neoConfig } from "../config/neo-config";
 import { CompanionManager } from "./companion";
 import { keyMonitor } from "./key-monitor";
+import { clearOverlayPointer } from "./pointer";
 
 export type TrailPoint = { x: number; y: number; t: number };
 
@@ -26,18 +27,10 @@ export class CircleExplainService {
 
   start(): void {
     const cfg = neoConfig().circleExplain;
-    if (!cfg.enabled) {
-      console.log("[Neo] Circle-explain disabled (NEO_CIRCLE_EXPLAIN=false)");
-      return;
-    }
+    if (!cfg.enabled) return;
     if (this.timer) return;
 
     keyMonitor.start();
-
-    const mod = modifierLabel(cfg.modifierVk);
-    console.log(
-      `[Neo] Circle-explain ON — hold ${mod} alone (not with Shift/Ctrl), brush around UI, release to explain.`
-    );
 
     // ~60fps sample for smooth brush (main still caps via move epsilon)
     const poll = Math.max(12, Math.min(cfg.pollMs, 20));
@@ -72,7 +65,6 @@ export class CircleExplainService {
         this.broadcastStage(
           `Circle mode — hold ${mod}, draw around something, release…`
         );
-        console.log("[Neo] Circle brush started");
       }
 
       const last = this.points[this.points.length - 1];
@@ -104,7 +96,6 @@ export class CircleExplainService {
         this.points = [];
         this.broadcastTrail([], false);
         this.broadcastStage("");
-        console.log("[Neo] Circle brush cancelled (chord)");
         return;
       }
 
@@ -114,9 +105,6 @@ export class CircleExplainService {
       this.broadcastTrail(path, false);
 
       const metrics = pathMetrics(path);
-      console.log(
-        `[Neo] Circle brush end: path=${metrics.length.toFixed(0)}px box=${metrics.boxW.toFixed(0)}x${metrics.boxH.toFixed(0)} pts=${path.length}`
-      );
 
       if (
         metrics.length < cfg.minPathLength ||
@@ -132,6 +120,8 @@ export class CircleExplainService {
       }
 
       this.busy = true;
+      // Drop any residual overlay pointer before explain (single-cursor model)
+      clearOverlayPointer();
       this.broadcastStage("Understanding what you circled…");
       void (async () => {
         try {

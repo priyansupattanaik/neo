@@ -41,17 +41,10 @@ export function applyImageSpaceHeuristics(
   if (mentionsTaskbar) {
     const bandTop = Math.round(imageH * 0.92);
     const bandMid = Math.round(imageH * 0.965);
-    if (y < bandTop) {
-      console.log(
-        `[Heuristics] taskbar y ${y} too high for imageH=${imageH} -> ${bandMid}`
-      );
-      y = bandMid;
-    }
+    if (y < bandTop) y = bandMid;
     // Start button is almost always far left on primary taskbar
     if (/\bstart\b/.test(q) && x > imageW * 0.25) {
-      const startX = Math.round(imageW * 0.03);
-      console.log(`[Heuristics] start x ${x} -> ${startX}`);
-      x = startX;
+      x = Math.round(imageW * 0.03);
     }
   }
 
@@ -59,7 +52,6 @@ export function applyImageSpaceHeuristics(
   // dumps it mid-screen, bias toward top-right band (not perfect without UIA).
   if (mentionsClose && y > imageH * 0.25) {
     const topY = Math.round(imageH * 0.03);
-    console.log(`[Heuristics] close y ${y} -> ${topY} (title-bar band)`);
     y = topY;
     if (x < imageW * 0.5) {
       x = Math.round(imageW * 0.97);
@@ -88,12 +80,7 @@ export function applyDisplaySpaceHeuristics(
   if (/\btaskbar\b|\bstart\s*button\b|\bsystem\s*tray\b/.test(q)) {
     const bandTop = Math.round(displayH * 0.92);
     const bandMid = Math.round(displayH * 0.97);
-    if (y < bandTop) {
-      console.log(
-        `[Heuristics/display] taskbar y ${y} -> ${bandMid} (displayH=${displayH})`
-      );
-      y = bandMid;
-    }
+    if (y < bandTop) y = bandMid;
     if (/\bstart\b/.test(q) && x > displayW * 0.2) {
       x = Math.round(displayW * 0.025);
     }

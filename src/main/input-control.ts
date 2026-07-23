@@ -65,9 +65,6 @@ export async function smoothMoveMouse(
     if (opts?.click) {
       await clickAtPhysical(target.x, target.y, opts.double);
     }
-    console.log(
-      `[NativeCursor] snap DIP(${Math.round(dipToX)},${Math.round(dipToY)}) phys(${target.x},${target.y}) click=${!!opts?.click}`
-    );
     return;
   }
 
@@ -112,14 +109,11 @@ export async function smoothMoveMouse(
   const sleepMs = Math.max(2, Math.round(durationMs / Math.max(1, steps)));
 
   try {
-    const out = await movePathPhysical(points, {
+    await movePathPhysical(points, {
       sleepMs,
       click: !!opts?.click,
       double: !!opts?.double,
     });
-    console.log(
-      `[NativeCursor] path DIP(${Math.round(dipToX)},${Math.round(dipToY)}) phys(${target.x},${target.y}) -> ${out} click=${!!opts?.click}`
-    );
   } catch (err) {
     console.warn(
       "[NativeCursor] path failed, snap fallback:",

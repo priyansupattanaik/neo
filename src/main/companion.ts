@@ -26,17 +26,16 @@ import {
   isScreenReasoningRequest,
   planTaskHeuristic,
 } from "../agents/planner";
-import { executePlan } from "../agents/executor";
 import {
-  formatReactAnswer,
-  runReactAgent,
-} from "../agents/react";
+  formatAgencyAnswer,
+  runAgencyAgent,
+} from "../agents/agency/runtime";
 import type { ToolCall, ToolName } from "../agents/tools";
 import {
   closeActiveWindow,
   displayLocalToAbsolute,
 } from "./input-control";
-import { clickAt, flyPointerTo, pointAt } from "./pointer";
+import { clickAt, clearOverlayPointer, flyPointerTo } from "./pointer";
 import {
   applyDisplaySpaceHeuristics,
   applyImageSpaceHeuristics,
@@ -56,6 +55,10 @@ import { ConversationMemory, MemoryMessage, MemorySession } from "./conversation
 import { beginTrace, currentTraceId } from "./trace";
 import { updateVerificationState } from "./verification-state";
 import { redactForLog } from "./logging";
+import {
+  getAgencyManager,
+  type AgencyAgentSummary,
+} from "../agents/agency";
 // Accurate path: UIA/OCR identify real controls; InvokePattern clicks them.
 // Multi-step: ReAct (default) or linear executor when NEO_REACT=false — no vision.
 // Anti-hallucination: free VL pixel clicks only when NEO_UIA_ONLY_ACTIONS=false
@@ -166,12 +169,18 @@ export class CompanionManager {
     const restoredHistory = await this.durableMemory.load();
     const restoredContext = this.durableMemory.getContextSnapshot();
     if (restoredContext?.activeTask) updateVerificationState({ plan: [`Recovered active task: ${restoredContext.activeTask.originalRequest}`, ...restoredContext.activeTask.steps.map(step => `${step.ordinal}. ${step.tool}: ${step.status}`)], loopCount: restoredContext.activeTask.currentStep });
+    // Backend memory only — agent recalls past turns; chat UI stays session-local.
     if (this.conversationHistory.length === 0 && restoredHistory.length) this.conversationHistory = restoredHistory;
     let trimmed = (transcript || "").trim();
     updateVerificationState({ traceId: currentTraceId() || null, transcript: trimmed, dryRun: cfg().react.dryRun, stepThrough: cfg().react.stepThrough, sessionId: this.durableMemory.getSessionId(), sttModel: cfg().localAudio.sttModel, loopCount: 0, activeTool: "", verificationResult: "", error: null });
     if (!trimmed) {
       return "I didn't catch that — try again.";
     }
+    // Semantic FTS recall — short timeout so voice/chat never hangs on memory
+    const memoryRecall = await Promise.race([
+      this.durableMemory.recallForQuery(trimmed).catch(() => ""),
+      new Promise<string>((resolve) => setTimeout(() => resolve(""), 600)),
+    ]);
     if (this.pendingClarification && /^(?:yes|continue|proceed|do that|open it|next)$/i.test(trimmed)) {
       trimmed = this.pendingClarification.resumeCommand;
       this.pendingClarification = null;
@@ -185,10 +194,31 @@ export class CompanionManager {
     // Identity is local, instant, and independent of a vision provider.
     if (/\b(who are you|what(?:'s| is) your name|tell me your name)\b/i.test(trimmed)) {
       const answer =
-        "I'm Neo — your lively screen companion. I can understand what is visible, explain or solve what you circle, point to controls, and carry out clear desktop actions.";
+        "I'm Neo — your lively screen companion. I can understand what is visible, explain or solve what you circle, point to controls, and carry out clear desktop actions. Say “list agents” for the Agency roster.";
       await this.rememberTurn(trimmed, answer);
       const spoken = await this.finishWithSpeech(answer);
       return spoken.answer;
+    }
+
+    // Agency management (list / activate / deactivate) — no LLM, no OS actions
+    const agencyCmd = getAgencyManager().parseCommand(trimmed);
+    if (agencyCmd) {
+      const mgr = getAgencyManager();
+      let answer: string;
+      if (agencyCmd.type === "list") answer = mgr.formatList();
+      else if (agencyCmd.type === "help") answer = mgr.formatHelp();
+      else if (agencyCmd.type === "status") answer = mgr.formatStatus();
+      else if (agencyCmd.type === "deactivate") {
+        mgr.deactivate();
+        answer = "Consult agent cleared. Desktop runtime crew is still on.";
+      } else {
+        const result = mgr.activate(agencyCmd.query);
+        answer = result.ok && result.agent
+          ? mgr.formatActivate(result.agent)
+          : result.error || "Could not activate agent.";
+      }
+      await this.rememberTurn(trimmed, answer);
+      return (await this.finishWithSpeech(answer)).answer;
     }
 
     // Executor path (multi-step / open / type) skips vision — no API key required.
@@ -206,6 +236,42 @@ export class CompanionManager {
       intentResult.intent === "task" ||
       isMultiStepCommand(trimmed) ||
       planPreview.multi;
+
+    // Consult-mode Agency agent: text advice only (never OS control)
+    if (
+      !useExecutor &&
+      intentResult.intent === "chat" &&
+      !screenReasoning
+    ) {
+      const consult = getAgencyManager().getActive();
+      if (consult?.mode === "consult" && consult.systemPrompt) {
+        if (!this.canUseCloud()) {
+          const answer =
+            `Active agent: ${consult.name}. Cloud chat is required for consult personas. ` +
+            `Desktop commands still work offline via Neo runtime. Or set NVIDIA/GROQ keys in .env.`;
+          await this.rememberTurn(trimmed, answer);
+          return (await this.finishWithSpeech(answer)).answer;
+        }
+        this.broadcastStage("thinking", `${consult.name}…`);
+        try {
+          const answer = await this.getAI().textChat({
+            system: consult.systemPrompt,
+            user: trimmed,
+            history: this.conversationHistory.slice(-8),
+          });
+          const safe =
+            (answer || "").trim() ||
+            `${consult.name} had nothing to add. Try a more specific question.`;
+          await this.rememberTurn(trimmed, safe);
+          return (await this.finishWithSpeech(safe)).answer;
+        } catch (error) {
+          const msg = error instanceof Error ? error.message : String(error);
+          const answer = `Consult agent failed (${msg}). Desktop runtime is still available for open/click/type.`;
+          await this.rememberTurn(trimmed, answer);
+          return (await this.finishWithSpeech(answer)).answer;
+        }
+      }
+    }
 
     if (!useExecutor && !this.canUseCloud() && !localVlm().status().available) {
       throw new Error(
@@ -226,34 +292,33 @@ export class CompanionManager {
       this.broadcastStage("thinking", stageLabel("intent", intentResult.intent));
       this.broadcastThinking(true, intentLabel(intentResult.intent));
 
-      // --- REACT PATH: observe → act → verify → recover (multi-step / open / type) ---
+      // --- AGENCY PATH: Orchestrator + specialists (replaces ReAct) ---
       if (useExecutor) {
-        const reactOn = cfg().react?.enabled !== false;
         const plan = planPreview;
         const persistedTaskId = await this.durableMemory.beginTask(trimmed).catch(error => { console.warn("[Neo] Could not persist active task:", error); return null; });
         logCrewAgent(
-          "Plan",
-          `${plan.steps.length} steps multi=${plan.multi} executor=${plan.useExecutor} react=${reactOn} — ${plan.reason}`
+          "Orchestrator",
+          `${plan.steps.length} steps multi=${plan.multi} — ${plan.reason}`
         );
         for (const s of plan.steps) {
           logCrewAgent("Plan", `  ${s.id}. ${s.op}: ${s.label}`);
         }
 
-        this.broadcastStage("acting", "Planning actions…");
+        this.broadcastStage("acting", "Agency orchestrator planning…");
         const autoClick = this.settings.get("autoClickEnabled") !== false;
 
         let answer: string;
-        if (reactOn) {
+        {
           const plannerStatus = localPlanner().status();
           const usePlanner =
             cfg().react?.llmReplan !== false &&
             (plannerStatus.available ||
               (cfg().react?.cloudReplan === true && this.canUseCloud()));
-          const reactResult = await runReactAgent(trimmed, {
+          const agencyResult = await runAgencyAgent(trimmed, {
             autoClick,
             isCancelled: () => requestGeneration !== this.activeRequestGeneration,
             maxSteps: cfg().react?.maxSteps ?? 10,
-            onStep: ({ index, total, label, phase }) => {
+            onStep: ({ index, total, label, phase, agentId }) => {
               updateVerificationState({ loopCount: index, activeTool: phase === "act" ? label : `${phase}: ${label}` });
               this.broadcastStage(
                 "acting",
@@ -263,7 +328,7 @@ export class CompanionManager {
                     ? `Recovering: ${label}`
                     : phase === "done"
                       ? "Finishing…"
-                      : `Step ${index}/${total}: ${label}`
+                      : `${agentId || "agent"} · ${index}/${total}: ${label}`
               );
               this.broadcastThinking(true, label);
             },
@@ -308,39 +373,14 @@ export class CompanionManager {
               : undefined,
           });
           if (persistedTaskId) {
-            for (const step of reactResult.steps) await this.durableMemory.recordTaskStep(persistedTaskId, step.index, step.call.tool, step.call.args, step.verified ? "complete" : step.result.data?.cancelled ? "cancelled" : "failed", step.observation, { verified: step.verified, note: step.note }, step.result.ok ? {} : { detail: step.result.detail });
-            const cancelled = reactResult.steps.some(step => step.result.data?.cancelled === true);
-            await this.durableMemory.finishTask(persistedTaskId, cancelled ? "cancelled" : reactResult.ok ? "complete" : "failed", reactResult.steps.length);
-            for (const step of reactResult.steps) await this.durableMemory.recordAction(step.call.tool, String(step.result.data?.targetSignature || step.result.data?.name || "none"), `${step.verified ? "verified" : "unverified"}: ${step.result.detail}`);
-          }          const last = reactResult.steps.at(-1);
-          updateVerificationState({ verificationResult: last ? `${last.verified ? "PASS" : "FAIL"}: ${last.result.detail}` : "no action", foregroundHwnd: reactResult.finalObservation?.foreground?.hwnd || null });
-          answer = formatReactAnswer(trimmed, reactResult);
-        } else {
-          // Legacy linear executor fallback
-          const { results, summary } = await executePlan(plan.steps, {
-            autoClick,
-            onStep: (step, index, total) => {
-              this.broadcastStage(
-                "acting",
-                `Step ${index + 1}/${total}: ${step.label}`
-              );
-              this.broadcastThinking(true, step.label);
-            },
-          });
-          const detailLines = results
-            .filter((r) => r.step.op !== "wait_for")
-            .map((r) => {
-              if (!r.ok) return `✗ ${r.step.label}: ${r.detail}`;
-              const why = stepWhy(r.step.op, r.step.label, r.detail);
-              return `✓ ${r.step.label}${why ? ` — ${why}` : ""}`;
-            })
-            .join("\n");
-          answer =
-            `Here's what I did and why:\n${detailLines}\n\n${summary}`.trim();
-          if (persistedTaskId) {
-            for (let index = 0; index < results.length; index++) await this.durableMemory.recordTaskStep(persistedTaskId, index + 1, results[index].step.op, results[index].step, results[index].ok ? "complete" : "failed", {}, { verified: results[index].ok }, results[index].ok ? {} : { detail: results[index].detail });
-            await this.durableMemory.finishTask(persistedTaskId, results.every(result => result.ok) ? "complete" : "failed", results.length);
+            for (const step of agencyResult.steps) await this.durableMemory.recordTaskStep(persistedTaskId, step.index, step.call.tool, step.call.args, step.verified ? "complete" : step.result.data?.cancelled ? "cancelled" : "failed", step.observation, { verified: step.verified, note: step.note, agentId: step.agentId }, step.result.ok ? {} : { detail: step.result.detail });
+            const cancelled = agencyResult.steps.some(step => step.result.data?.cancelled === true);
+            await this.durableMemory.finishTask(persistedTaskId, cancelled ? "cancelled" : agencyResult.ok ? "complete" : "failed", agencyResult.steps.length);
+            for (const step of agencyResult.steps) await this.durableMemory.recordAction(step.call.tool, String(step.result.data?.targetSignature || step.result.data?.name || "none"), `${step.verified ? "verified" : "unverified"}: ${step.result.detail}`);
           }
+          const last = agencyResult.steps.at(-1);
+          updateVerificationState({ verificationResult: last ? `${last.verified ? "PASS" : "FAIL"}: ${last.result.detail}` : "no action", foregroundHwnd: agencyResult.finalObservation?.foreground?.hwnd || null });
+          answer = formatAgencyAnswer(trimmed, agencyResult);
         }
 
         await this.rememberTurn(trimmed, answer);
@@ -387,7 +427,7 @@ export class CompanionManager {
       if (!uiaHitEarly) {
         this.broadcastStage("capturing", "Reading your screen…");
         hideNeoWindows(hidden);
-        await sleep(50);
+        await sleep(16);
         screenshots = await this.screenCapture.captureAllScreens();
         if (screenshots.length === 0) {
           restoreWindows(hidden);
@@ -421,9 +461,13 @@ export class CompanionManager {
       }
 
       const uiaCatalog = formatUiaForPrompt(uia.elements, 90);
-      const historyForModel = this.conversationHistory.slice(
-        -history.maxConversationTurns * 2
-      );
+      // Recent turns + FTS semantic hits (backend memory — not shown in chat UI)
+      const historyForModel: ConversationEntry[] = [
+        ...(memoryRecall
+          ? [{ role: "user" as const, content: `[Memory recall]\n${memoryRecall}` }, { role: "assistant" as const, content: "I'll use those past facts when relevant." }]
+          : []),
+        ...this.conversationHistory.slice(-history.maxConversationTurns * 2),
+      ];
 
       // --- Agent 2: PerceiveAgent ---
       this.broadcastStage("querying", stageLabel("perceive", intentResult.intent));
@@ -879,19 +923,25 @@ export class CompanionManager {
       const speakText = cleanSpeechText(answer, 280);
       void (async () => {
         try {
-          // Local native SAPI by default; external provider only when explicitly selected
+          // createTTSProvider already chains Cartesia → Kokoro → SAPI → PowerShell
           const tts = createTTSProvider(this.settings);
           await tts.speak(speakText);
           logCrewAgent("Speak", `finished (${this.settings.get("ttsProvider")})`);
         } catch (err: unknown) {
-          logCrewAgent(
-            "Speak",
-            `TTS failed: ${err instanceof Error ? err.message : err}`
-          );
-          this.broadcastStage(
-            "error",
-            "Voice playback failed; the text response is still available"
-          );
+          // Absolute last resort if the chain itself threw
+          try {
+            const { LocalTTS } = await import("../services/tts/local");
+            await new LocalTTS({ rate: 2 }).speak(speakText);
+          } catch {
+            logCrewAgent(
+              "Speak",
+              `TTS failed: ${err instanceof Error ? err.message : err}`
+            );
+            this.broadcastStage(
+              "error",
+              "Voice playback failed; the text response is still available"
+            );
+          }
         } finally {
           this.broadcastStage("done", "");
         }
@@ -940,15 +990,9 @@ export class CompanionManager {
             x = clamp(Math.round(imgX), 0, imgW - 1);
             y = clamp(Math.round(imgY), 0, imgH - 1);
             refinedOk = true;
-            console.log(
-              `[Crew/Act] Refined "${tag.label}": (${tag.x},${tag.y}) -> (${x},${y})`
-            );
             break;
-          } catch (err) {
-            console.warn(
-              `[Crew/Act] Refine error "${tag.label}":`,
-              err instanceof Error ? err.message : err
-            );
+          } catch {
+            /* try next crop size */
           }
         }
 
@@ -956,7 +1000,8 @@ export class CompanionManager {
           return null;
         }
 
-        if (opts.verify) {
+        // Verify at most once, and only when refine did not already lock the point
+        if (opts.verify && !refinedOk) {
           try {
             const verifyCrop = cropScreenshotRegion(shot, x, y, 220);
             const verdict = await ai.verifyTarget(
@@ -966,18 +1011,8 @@ export class CompanionManager {
               tag.label,
               userQuery
             );
-            console.log(
-              `[Crew/Act] Verify "${tag.label}": ${verdict.match} (${verdict.reason})`
-            );
-            // Soft verify: if model says no match but pass-1 was confident,
-            // still point/move — hard reject only when confidence is weak.
-            if (!verdict.match && tag.confidence < 0.7 && !refinedOk) {
+            if (!verdict.match && tag.confidence < 0.7) {
               return null;
-            }
-            if (!verdict.match) {
-              console.warn(
-                `[Crew/Act] Verify soft-pass for "${tag.label}" (conf=${tag.confidence})`
-              );
             }
           } catch {
             // Network/verify errors: keep refined or high-confidence pass-1
@@ -1024,8 +1059,8 @@ export class CompanionManager {
           "overlay:point",
           tags.map((t) => ({
             ...t,
-            // Draw the Neo triangle tip at the target (not a second fake OS arrow)
-            showTriangle: true,
+            // Label only — never a second triangle (companion buddy is the only Neo mark)
+            showTriangle: false,
           }))
         );
       }
@@ -1059,6 +1094,34 @@ export class CompanionManager {
   }
 
   listConversations(): Promise<MemorySession[]> { return this.durableMemory.listSessions(); }
+
+  listAgencyAgents(): AgencyAgentSummary[] {
+    return getAgencyManager().list();
+  }
+  getActiveAgencyAgent(): AgencyAgentSummary | null {
+    const a = getAgencyManager().getActive();
+    if (!a) return null;
+    return {
+      id: a.id,
+      name: a.name,
+      division: a.division,
+      mode: a.mode,
+      source: a.source,
+      specialty: a.specialty,
+      active: true,
+    };
+  }
+  activateAgencyAgent(query: string): { ok: boolean; message: string } {
+    const mgr = getAgencyManager();
+    const result = mgr.activate(query);
+    if (!result.ok || !result.agent) {
+      return { ok: false, message: result.error || "No match" };
+    }
+    return { ok: true, message: mgr.formatActivate(result.agent) };
+  }
+  deactivateAgencyAgent(): void {
+    getAgencyManager().deactivate();
+  }
 
   getVerificationSessionId(): string | null { return this.durableMemory.getSessionId(); }
   cancelActiveTask(): void { this.activeRequestGeneration += 1; updateVerificationState({ stage: "cancelled", verificationResult: "cancel requested", activeTool: "" }); }
@@ -1231,12 +1294,9 @@ export class CompanionManager {
         }
       }
 
-      // Fly Neo pointer into the circled region
-      try {
-        await pointAt(cx, cy, "circled area");
-      } catch {
-        /* ignore */
-      }
+      // Never fly a second Neo mark into the circle center — that is the
+      // duplicate-cursor bug (buddy already sits on the OS cursor; brush marks the region).
+      clearOverlayPointer();
 
       await this.rememberTurn(`[circled region ${Math.round(opts.width)}×${Math.round(opts.height)}]`, answer);
 

@@ -35,7 +35,6 @@ export class KeyMonitor {
         .catch(() => { this.modifierDown = false; this.solo = false; })
         .finally(() => { polling = false; });
     }, poll);
-    console.log(`[Neo] Native KeyMonitor started — circle hold: ${vkName(vk)} alone (VK=0x${vk.toString(16)})`);
   }
 
   stop(): void {

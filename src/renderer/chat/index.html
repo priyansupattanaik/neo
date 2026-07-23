@@ -755,28 +755,6 @@
 
     .help-link:hover svg { opacity: 0.8; }
 
-    /* -- Help Dropdown -- */
-    #history-panel {
-      position: fixed; top: 46px; right: 10px; width: min(340px, calc(100vw - 20px)); max-height: calc(100vh - 116px);
-      display: none; flex-direction: column; gap: 10px; padding: 12px; z-index: 1000;
-      background: rgba(15, 23, 42, 0.98); border: 1px solid var(--border); border-radius: 16px;
-      box-shadow: 0 18px 48px rgba(0,0,0,.35); backdrop-filter: blur(16px);
-    }
-    #history-panel.visible { display: flex; }
-    .history-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
-    .history-head strong { font-size:13px; }
-    .history-new { border:0; border-radius:10px; background:var(--accent); color:white; padding:7px 10px; cursor:pointer; }
-    #history-list { overflow:auto; display:grid; gap:7px; }
-    .history-row { display:grid; grid-template-columns:1fr auto; gap:6px; align-items:center; padding:9px; border:1px solid var(--border); border-radius:12px; background:rgba(255,255,255,.025); }
-    .history-open { min-width:0; border:0; background:transparent; color:var(--text-primary); text-align:left; cursor:pointer; padding:0; }
-    .history-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; font-weight:600; }
-    .history-meta { color:var(--text-tertiary); font-size:10px; margin-top:3px; }
-    .history-actions { display:flex; gap:3px; }
-    .history-controls { display:flex; align-items:center; gap:10px; flex-wrap:wrap; color:var(--text-secondary); font-size:11px; }
-    .history-controls label { display:flex; align-items:center; gap:5px; }
-    .history-clear { margin-left:auto; border:0; border-radius:8px; background:rgba(248,113,113,.12); color:#f87171; padding:5px 8px; cursor:pointer; }
-    .history-action { border:0; border-radius:8px; background:transparent; color:var(--text-secondary); cursor:pointer; padding:5px 6px; }
-    .history-action:hover { background:rgba(255,255,255,.08); color:var(--text-primary); }
   </style>
 </head>
 <body>
@@ -785,9 +763,7 @@
     <div class="logo"><svg viewBox="-18 -18 156 156" fill="none"><defs><linearGradient id="neo-accent-chat" x1="28" y1="16" x2="108" y2="91" gradientUnits="userSpaceOnUse"><stop stop-color="#60B5FF"/><stop offset="1" stop-color="#2F9EFF"/></linearGradient><linearGradient id="neo-blue-chat" x1="24" y1="12" x2="69" y2="108" gradientUnits="userSpaceOnUse"><stop stop-color="#2E80FF"/><stop offset="1" stop-color="#1559E8"/></linearGradient></defs><path d="M28 12c-5.8-3.4-12.6 1.7-10.8 8.2l23 84.1c1.8 6.7 10.2 8.8 15 3.8l58.1-40.9c6.3-4.4 6.1-10.8-.4-15L28 12Z" fill="url(#neo-accent-chat)"/><path d="M28 12c-5.8-3.4-12.6 1.7-10.8 8.2l23 84.1c1.8 6.7 10.2 8.8 15 3.8l34.1-40.5c4.4-5.2 3.6-11.8-1.8-15.9L28 12Z" fill="url(#neo-blue-chat)"/></svg></div>
     <span class="title">Neo</span>
     <div class="status" id="status-dot"></div>
-    <button class="gear-btn" id="history-btn" title="Conversation history" aria-label="Conversation history" aria-expanded="false">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12a9 9 0 109-9 9 9 0 00-6.4 2.6L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>
-    </button>    <button class="gear-btn" id="pin-btn" title="Pin on top">
+    <button class="gear-btn" id="pin-btn" title="Pin on top">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 01-1.11 1.79l-1.78.9A2 2 0 005 15.24V16a1 1 0 001 1h12a1 1 0 001-1v-.76a2 2 0 00-1.11-1.79l-1.78-.9A2 2 0 0115 10.76V7a1 1 0 011-1 1 1 0 001-1V4a1 1 0 00-1-1H8a1 1 0 00-1 1v1a1 1 0 001 1 1 1 0 011 1z"/></svg>
     </button>
     <div class="window-controls">
@@ -800,12 +776,7 @@
     </div>
   </div>
 
-  <aside id="history-panel" aria-label="Conversation history">
-    <div class="history-head"><strong>Conversations</strong><button class="history-new" id="history-new">New</button></div>
-    <div class="history-controls"><label><input type="checkbox" id="memory-enabled" checked> Save history</label><label><input type="checkbox" id="private-session"> Private</label><button class="history-clear" id="history-clear">Clear all</button></div>
-    <div id="history-list" role="list"></div>
-  </aside>
-  <!-- Messages -->
+  <!-- Messages (current session only — durable memory is backend FTS, not listed here) -->
   <div id="messages">
     <div class="welcome" id="welcome">
       <div class="icon"><svg viewBox="-18 -18 156 156" fill="none"><defs><linearGradient id="neo-accent-welcome" x1="28" y1="16" x2="108" y2="91" gradientUnits="userSpaceOnUse"><stop stop-color="#60B5FF"/><stop offset="1" stop-color="#2F9EFF"/></linearGradient><linearGradient id="neo-blue-welcome" x1="24" y1="12" x2="69" y2="108" gradientUnits="userSpaceOnUse"><stop stop-color="#2E80FF"/><stop offset="1" stop-color="#1559E8"/></linearGradient></defs><path d="M28 12c-5.8-3.4-12.6 1.7-10.8 8.2l23 84.1c1.8 6.7 10.2 8.8 15 3.8l58.1-40.9c6.3-4.4 6.1-10.8-.4-15L28 12Z" fill="url(#neo-accent-welcome)"/><path d="M28 12c-5.8-3.4-12.6 1.7-10.8 8.2l23 84.1c1.8 6.7 10.2 8.8 15 3.8l34.1-40.5c4.4-5.2 3.6-11.8-1.8-15.9L28 12Z" fill="url(#neo-blue-welcome)"/></svg></div>
@@ -860,70 +831,16 @@
     const sendBtn = document.getElementById('send');
     let welcome = document.getElementById('welcome');
     const statusDot = document.getElementById('status-dot');
-    const historyBtn = document.getElementById('history-btn');
-    const historyPanel = document.getElementById('history-panel');
-    const historyList = document.getElementById('history-list');
-    let activeSessionId = null;
-    const memoryEnabledToggle = document.getElementById("memory-enabled");
-    const privateSessionToggle = document.getElementById("private-session");
-
-    function showConversation(state) {
-      messages.replaceChildren();
-      const entries = state?.messages || [];
-      activeSessionId = state?.sessionId || null;
-      if (!entries.length) {
-        welcome = document.createElement('div');
-        welcome.className = 'welcome';
-        const heading = document.createElement('h2'); heading.textContent = 'New conversation';
-        const text = document.createElement('p'); text.textContent = 'Ask Neo about your screen or start a desktop task.';
-        welcome.append(heading, text); messages.appendChild(welcome); firstMessage = true;
-        return;
-      }
-      welcome = null; firstMessage = false;
-      for (const entry of entries) addMessage(entry.content, entry.role);
-    }
-
-    async function refreshHistory() {
-      const sessions = await window.neo.listConversations();
-      historyList.replaceChildren();
-      for (const session of sessions) {
-        const row = document.createElement('div'); row.className = 'history-row'; row.setAttribute('role', 'listitem');
-        const open = document.createElement('button'); open.className = 'history-open';
-        const title = document.createElement('div'); title.className = 'history-title'; title.textContent = session.title;
-        const meta = document.createElement('div'); meta.className = 'history-meta'; meta.textContent = session.messageCount + ' messages · ' + new Date(session.updatedAt).toLocaleString();
-        open.append(title, meta); open.addEventListener('click', async () => { showConversation(await window.neo.resumeConversation(session.id)); historyPanel.classList.remove('visible'); historyBtn.setAttribute('aria-expanded', 'false'); });
-        const actions = document.createElement('div'); actions.className = 'history-actions';
-        const action = (label, handler) => { const button = document.createElement('button'); button.className = 'history-action'; button.title = label; button.setAttribute('aria-label', label); button.textContent = label[0]; button.addEventListener('click', handler); return button; };
-        actions.append(
-          action('Rename', async () => { const value = prompt('Conversation name', session.title); if (value?.trim()) { await window.neo.renameConversation(session.id, value.trim()); await refreshHistory(); } }),
-          action('Export', async () => { await window.neo.exportConversation(session.id); }),
-          action('Delete', async () => { if (confirm('Delete this conversation?')) { const state = await window.neo.deleteConversation(session.id); if (activeSessionId === session.id) showConversation(state); await refreshHistory(); } })
-        );
-        row.append(open, actions); historyList.appendChild(row);
-      }
-      if (!sessions.length) { const empty = document.createElement('div'); empty.className = 'history-meta'; empty.textContent = 'No saved conversations yet.'; historyList.appendChild(empty); }
-    }
-
-    historyBtn.addEventListener('click', async (event) => { event.stopPropagation(); const visible = !historyPanel.classList.contains('visible'); historyPanel.classList.toggle('visible', visible); historyBtn.setAttribute('aria-expanded', String(visible)); if (visible) await refreshHistory(); });
-    historyPanel.addEventListener('click', event => event.stopPropagation());
-    document.addEventListener('click', () => { historyPanel.classList.remove('visible'); historyBtn.setAttribute('aria-expanded', 'false'); });
-    document.getElementById('history-new').addEventListener('click', async () => { showConversation(await window.neo.newConversation()); await refreshHistory(); historyPanel.classList.remove('visible'); historyBtn.setAttribute('aria-expanded', 'false'); input.focus(); });
-    const updateMemoryMode = async () => { await window.neo.setMemoryMode(memoryEnabledToggle.checked, privateSessionToggle.checked); showConversation({ sessionId: null, messages: [] }); await refreshHistory(); };
-    memoryEnabledToggle.addEventListener('change', updateMemoryMode);
-    privateSessionToggle.addEventListener('change', updateMemoryMode);
-    document.getElementById('history-clear').addEventListener('click', async () => { if (confirm('Delete all saved Neo conversations?')) { showConversation(await window.neo.clearAllConversations()); await refreshHistory(); } });
 
     let isConfigured = false;
     let firstMessage = true;
 
     // Keys come from project .env only — no setup UI
+    // Past memory is backend-only (FTS); chat does not load conversation history.
     window.neo.getSettings().then((settings) => {
-      // Redacted keys: non-empty "••••" means configured
       const hasKey = (v) => !!(v && String(v).trim() && String(v).trim() !== '');
       isConfigured = hasKey(settings.nvidiaNimApiKey) || hasKey(settings.groqApiKey);
       statusDot.className = isConfigured ? 'status connected' : 'status';
-      memoryEnabledToggle.checked = settings.memoryEnabled !== false;
-      privateSessionToggle.checked = settings.privateSession === true;
       document.querySelector('#titlebar .title').textContent = 'Neo';
       if (!isConfigured && welcome) {
         const tip = document.createElement('p');
@@ -932,9 +849,7 @@
         welcome.appendChild(tip);
       }
       input.focus();
-    }).catch((err) => {
-      console.error('Failed to load settings:', err);
-    });
+    }).catch(() => {});
 
     // Circle-explain results from the configured hold key (Alt by default)
     if (window.neo && window.neo.onCircleExplain) {

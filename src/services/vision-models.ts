@@ -79,22 +79,27 @@ export const NIM_BASE_URL = "https://integrate.api.nvidia.com/v1";
  */
 export const GROQ_VISION_MODELS: VisionModelInfo[] = [
   {
-    id: "meta-llama/llama-4-scout-17b-16e-instruct",
-    label: "Llama 4 Scout 17B (Groq · recommended)",
-    note: "Fast vision on Groq LPU",
+    id: "qwen/qwen3.6-27b",
+    label: "Qwen 3.6 27B (Groq · vision)",
+    note: "Current Groq multimodal default",
     recommended: true,
+  },
+  {
+    id: "meta-llama/llama-4-scout-17b-16e-instruct",
+    label: "Llama 4 Scout 17B (Groq)",
+    note: "May be deprecated on free tier",
   },
   {
     id: "meta-llama/llama-4-maverick-17b-128e-instruct",
     label: "Llama 4 Maverick 17B (Groq)",
-    note: "Stronger multimodal on Groq",
+    note: "May be deprecated on free tier",
   },
 ];
 
 export const DEFAULT_GROQ_VISION_MODEL =
   process.env.GROQ_VISION_MODEL?.trim() ||
   process.env.GROQ_MODEL?.trim() ||
-  "meta-llama/llama-4-scout-17b-16e-instruct";
+  "qwen/qwen3.6-27b";
 
 /** Models to try if the configured one is missing / not vision-capable (NVIDIA). */
 export function visionFallbackChain(primary?: string): string[] {

@@ -151,8 +151,9 @@ mustContain(fs.readFileSync(nimJs, "utf8"), "dist/services/nvidia-nim.js", [
 ]);
 const settingsJs = path.join(root, "dist", "main", "settings.js");
 mustContain(fs.readFileSync(settingsJs, "utf8"), "dist/main/settings.js", [
-  "Config from .env",
   "ENV_ONLY_KEYS",
+  "loadDotEnvFile",
+  "memoryEnabled",
 ]);
 const plannerJs = path.join(root, "dist", "agents", "planner.js");
 mustContain(fs.readFileSync(plannerJs, "utf8"), "dist/agents/planner.js", [
@@ -173,9 +174,7 @@ mustContain(fs.readFileSync(path.join(root, "dist", "main", "key-monitor.js"), "
 ]);
 
 console.log("[run-dev] DIST CHECK OK — neo-v27-forward-mark");
-console.log("[run-dev] Starting Electron. Expect:");
-console.log("[run-dev]   [Neo] BUILD=neo-v27-forward-mark");
-console.log("[run-dev]   Clean triangle (no tail/crop) | Groq Whisper | ReAct");
+console.log("[run-dev] Starting Electron…");
 console.log("============================================================");
 
 const forgePath = resolveLocal("@electron-forge/cli/dist/electron-forge.js");

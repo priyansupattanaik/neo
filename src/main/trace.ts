@@ -12,6 +12,6 @@ export function currentTraceId(): string | undefined {
   return traces.getStore();
 }
 
-export function traceLog(stage: string, message: string): void {
-  console.log(`[Trace/${currentTraceId() || "unscoped"}/${stage}] ${message}`);
+export function traceLog(_stage: string, _message: string): void {
+  // Quiet by default — avoid hot-path console noise.
 }

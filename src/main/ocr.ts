@@ -50,7 +50,7 @@ export async function scanScreenOcr(opts?: {
   }
 
   const ms = Date.now() - t0;
-  console.log(`[OCR] boxes=${all.length} ms=${ms}`);
+
   return { boxes: all.slice(0, maxBoxes), ms };
 }
 

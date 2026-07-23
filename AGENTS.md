@@ -39,6 +39,7 @@ Understanding the problem (read it fully and trace the real flow before picking 
 
 - Orchestrator: `src/main/companion.ts`
 - Multi-step: `src/agents/planner.ts`, `react.ts`, `tools.ts`, `catalog.ts`
+- Agency roster (manage consult personas + runtime crew): `src/agents/agency/` (curated; not full github.com/msitarzewski/agency-agents tree)
 - Cursor/pointer: `src/main/pointer.ts`, `src/renderer/companion-cursor/`, `src/renderer/overlay/`
 - STT/TTS: `src/services/transcription/`, `src/services/tts/`
 - Config: `src/config/neo-config.ts`, `.env` (secrets only)

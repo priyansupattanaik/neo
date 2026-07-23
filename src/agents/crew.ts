@@ -89,17 +89,18 @@ export const CREW_AGENTS: CrewAgentDef[] = [
   },
   {
     id: "react",
-    name: "ReActAgent",
-    role: "Closed-loop desktop autonomy: act, observe, verify, recover",
+    name: "AgencyRuntime",
+    role: "Agency orchestrator multi-step desktop autonomy (replaced ReAct)",
     responsibilities: [
+      "Orchestrator plans tools; Act/Perceive specialists execute",
       "Execute tools: open_path, open_app, click_uia, type_text, hotkey, …",
-      "Observe UIA after each action",
-      "Recover (e.g. open drive then click folder)",
+      "Observe UIA after each action; recover on soft-fail",
       "Stop when goal complete or max steps",
     ],
     constraints: [
       "Max steps from NEO_REACT_MAX_STEPS",
       "Prefer UIA over free vision clicks",
+      "Consult personas never run OS tools",
     ],
     cost: "os",
     latency: "low",
@@ -171,6 +172,6 @@ export function stageLabel(stage: CrewStage, intent?: AgentIntent): string {
   }
 }
 
-export function logCrewAgent(agentId: string, message: string): void {
-  console.log(`[Crew/${agentId}/trace=${currentTraceId() || "unscoped"}] ${message}`);
+export function logCrewAgent(_agentId: string, _message: string): void {
+  // Intentionally quiet — keep hot path free of console noise.
 }

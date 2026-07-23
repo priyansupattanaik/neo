@@ -1,4 +1,9 @@
 The Ponytail engineering guidance used in this repository is derived from
 DietrichGebert/ponytail (MIT).
 
+Consult-mode specialist personas under src/agents/agency/ are adapted from
+msitarzewski/agency-agents (MIT). That project is a collection of agent
+prompt personas for coding tools; Neo does not vendor the full roster and
+does not claim Agency personas can control the desktop.
+
 Applicable copyright notices and the repository's MIT license remain in force.

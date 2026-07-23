@@ -24,7 +24,7 @@
     "accessibility",
     "voice-assistant"
   ],
-  "author": "Neo contributors",
+  "author": "Neo",
   "license": "MIT",
   "devDependencies": {
     "@electron-forge/cli": "^7.6.0",

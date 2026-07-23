@@ -5,6 +5,13 @@ import { redactForLog } from "./logging";
 
 export interface MemoryMessage { role: "user" | "assistant"; content: string; }
 export interface MemorySession { id: string; title: string; createdAt: number; updatedAt: number; messageCount: number; }
+export interface MemorySearchHit {
+  role: "user" | "assistant" | "system" | string;
+  content: string;
+  sessionId: string;
+  createdAt: number;
+  id: string;
+}
 export interface LayeredMemoryContext {
   summary: string;
   tokenEstimate: number;
@@ -61,6 +68,54 @@ export class ConversationMemory {
   }
 
   getContextSnapshot(): LayeredMemoryContext | null { return this.context; }
+
+  /**
+   * Search all past messages (FTS) so Neo can recall prior facts without a chat history UI.
+   */
+  async search(query: string, limit?: number): Promise<MemorySearchHit[]> {
+    if (!this.enabled || this.privateSession) return [];
+    const native = getActiveNativeCore();
+    if (!native) return [];
+    const cap = limit ?? neoConfig().memory.searchLimit;
+    if (cap <= 0 || !query.trim()) return [];
+    try {
+      if (!this.loaded) await this.load();
+      const response = await native.request<{ count: number; messages: MemorySearchHit[] }>(
+        "memory_search",
+        { query: query.trim(), limit: cap },
+        4000
+      );
+      if (!response.success) return [];
+      return (response.result?.messages || []).filter(
+        (m) => m && typeof m.content === "string" && m.content.trim().length > 0
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  /** Build a compact memory block for LLM / local planner injection. */
+  async recallForQuery(query: string): Promise<string> {
+    const snap = this.context;
+    const parts: string[] = [];
+    if (snap?.summary?.trim()) parts.push(`Session summary: ${snap.summary.trim()}`);
+    if (snap?.entities?.length) {
+      const ents = snap.entities
+        .slice(0, 12)
+        .map((e) => `${e.normalizedName}=${e.value}`)
+        .join("; ");
+      if (ents) parts.push(`Known facts: ${ents}`);
+    }
+    const hits = await this.search(query);
+    if (hits.length) {
+      const lines = hits
+        .slice(0, neoConfig().memory.searchLimit)
+        .map((h) => `${h.role}: ${h.content.slice(0, 400)}`)
+        .join("\n");
+      parts.push(`Relevant past turns:\n${lines}`);
+    }
+    return parts.join("\n\n").slice(0, 6000);
+  }
 
   async beginTask(originalRequest: string): Promise<string | null> {
     if (!this.enabled || this.privateSession) return null;

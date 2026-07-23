@@ -39,18 +39,13 @@ export class CartesiaTTS implements TTSProvider {
     if (!clean) return;
 
     if (!this.apiKey) {
-      throw new Error(
-        "Cartesia API key missing. Set CARTESIA_API_KEY in .env (https://play.cartesia.ai)"
-      );
+      // Let ChainedTTS fall through to local/SAPI instead of hard-failing voice
+      throw new Error("Cartesia API key missing");
     }
 
     this.abortController = new AbortController();
 
     try {
-      console.log(
-        `[TTS/Cartesia] model=${this.modelId} voice=${this.voiceId.slice(0, 8)}… chars=${clean.length}`
-      );
-
       // Prefer raw PCM so we own a correct WAV header (avoids 0xFFFFFFFF RIFF size)
       const response = await fetch("https://api.cartesia.ai/tts/bytes", {
         method: "POST",
@@ -106,12 +101,12 @@ export class CartesiaTTS implements TTSProvider {
         : pcmToWav(pcm, SAMPLE_RATE);
 
       await this.playWavBuffer(wav);
-      console.log("[TTS/Cartesia] playback finished");
     } catch (err) {
       if (this.stopped) return;
       if (err instanceof Error && err.name === "AbortError") return;
-      console.error(
-        "[TTS/Cartesia] failed:",
+      // Warn only — ChainedTTS will fall through to Kokoro/SAPI
+      console.warn(
+        "[TTS/Cartesia] failed (will fall back):",
         err instanceof Error ? err.message : err
       );
       throw err instanceof Error ? err : new Error(String(err));
@@ -160,7 +155,6 @@ export class CartesiaTTS implements TTSProvider {
 
     const wav = normalizeWavBuffer(audioBuffer, SAMPLE_RATE);
     await this.playWavBuffer(wav);
-    console.log("[TTS/Cartesia] playback finished (wav container)");
   }
 
   private playWavBuffer(wav: Buffer): Promise<void> {

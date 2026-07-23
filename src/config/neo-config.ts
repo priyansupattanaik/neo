@@ -92,23 +92,25 @@ export function neoConfig() {
     },
 
     mouse: {
-      // Human-like flight — slower + more samples so motion is visible
-      minDurationMs: envNum("NEO_MOUSE_MIN_MS", 280),
-      maxDurationMs: envNum("NEO_MOUSE_MAX_MS", 900),
-      minSteps: envNum("NEO_MOUSE_MIN_STEPS", 24),
-      maxSteps: envNum("NEO_MOUSE_MAX_STEPS", 72),
+      // Fast human-like flight — snappy defaults, still curved
+      minDurationMs: envNum("NEO_MOUSE_MIN_MS", 90),
+      maxDurationMs: envNum("NEO_MOUSE_MAX_MS", 420),
+      minSteps: envNum("NEO_MOUSE_MIN_STEPS", 10),
+      maxSteps: envNum("NEO_MOUSE_MAX_STEPS", 36),
     },
 
     memory: {
       enabled: envBool("NEO_MEMORY_ENABLED", true),
-      recentTurns: envNumRange("NEO_MEMORY_RECENT_TURNS", 24, 1, 100, true),
-      tokenBudget: envNumRange("NEO_MEMORY_TOKEN_BUDGET", 16000, 1000, 100000, true),
+      recentTurns: envNumRange("NEO_MEMORY_RECENT_TURNS", 48, 1, 200, true),
+      tokenBudget: envNumRange("NEO_MEMORY_TOKEN_BUDGET", 24000, 1000, 100000, true),
       privateSession: envBool("NEO_PRIVATE_SESSION", false),
+      /** Past hits from FTS semantic search injected into each turn */
+      searchLimit: envNumRange("NEO_MEMORY_SEARCH_LIMIT", 12, 0, 50, true),
     },
 
     history: {
-      maxConversationTurns: envNumRange("NEO_MEMORY_RECENT_TURNS", 24, 1, 100, true),
-      maxEntityMemory: envNum("NEO_MAX_ENTITIES", 6),
+      maxConversationTurns: envNumRange("NEO_MEMORY_RECENT_TURNS", 48, 1, 200, true),
+      maxEntityMemory: envNum("NEO_MAX_ENTITIES", 12),
     },
 
     /** ReAct agent loop (multi-step desktop autonomy) */

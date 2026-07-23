@@ -52,6 +52,13 @@ const api = {
     });
   },
 
+  /** Hide residual overlay triangle (single-cursor model). */
+  onClearPointer: (callback: () => void) => {
+    ipcRenderer.on("overlay:clear-pointer", () => {
+      callback();
+    });
+  },
+
   onTTSPlay: (callback: (audioData: ArrayBuffer) => void) => {
     ipcRenderer.on("tts:play", (_event, data) => {
       callback(data);
@@ -145,6 +152,11 @@ const api = {
   stopDiagnosticMicTest: () => ipcRenderer.invoke("diagnostics:micStop"),
   playDiagnosticMicTest: (kind: "raw" | "processed") => ipcRenderer.invoke("diagnostics:play", kind),
   stopDiagnosticPlayback: () => ipcRenderer.invoke("diagnostics:stopPlayback"),
+  listAgencyAgents: () => ipcRenderer.invoke("agency:list"),
+  getActiveAgencyAgent: () => ipcRenderer.invoke("agency:active"),
+  activateAgencyAgent: (query: string) => ipcRenderer.invoke("agency:activate", query),
+  deactivateAgencyAgent: () => ipcRenderer.invoke("agency:deactivate"),
+
   listConversations: () => ipcRenderer.invoke("conversation:list"),
   newConversation: (title?: string) => ipcRenderer.invoke("conversation:new", title),
   resumeConversation: (sessionId: string) => ipcRenderer.invoke("conversation:resume", sessionId),

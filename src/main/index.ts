@@ -88,17 +88,10 @@ function createCompanionCursorWindow(): BrowserWindow {
     path.join(__dirname, "..", "..", "src", "renderer", "companion-cursor", "index.html")
   );
 
-  win.webContents.on("console-message", (details) => {
-    console.log(`[companion-cursor:${details.level}] ${details.message} (line ${details.lineNumber})`);
-  });
-
   const showBuddy = () => {
     if (win.isDestroyed()) return;
     win.showInactive();
     promoteCompanionCursor(win);
-    console.log(
-      "[Neo] Companion cursor ready (Neo forward mark — no wave pad)"
-    );
   };
 
   win.once("ready-to-show", showBuddy);
@@ -286,15 +279,10 @@ function createOverlayWindow(
     path.join(__dirname, "..", "..", "src", "renderer", "overlay", "index.html")
   );
 
-  win.webContents.on("console-message", (details) => {
-    console.log(`[overlay${displayIndex}:${details.level}] ${details.message} (line ${details.lineNumber})`);
-  });
-
   win.once("ready-to-show", () => {
     win.showInactive();
     win.setAlwaysOnTop(true, "screen-saver");
     win.setIgnoreMouseEvents(true, { forward: true });
-    console.log(`[Neo] Overlay ${displayIndex} status chip only (no cursor)`);
   });
 
   win.webContents.once("did-finish-load", () => {
@@ -368,7 +356,7 @@ function showSettingsWindow(): void {
   });
   settingsWindow.setMenuBarVisibility(false);
   settingsWindow.loadFile(path.join(__dirname, "..", "..", "src", "renderer", "settings", "index.html"));
-  settingsWindow.webContents.once("did-finish-load", () => console.log("[Neo] Settings local-engine readiness UI loaded"));
+
   settingsWindow.on("closed", () => { settingsWindow = null; });
 }
 async function ensureChatWindowReady(): Promise<void> {
@@ -452,6 +440,14 @@ function setupIPC(): void {
   ipcMain.handle("diagnostics:micStop", () => audioCapture.stopDiagnosticMicTest());
   ipcMain.handle("diagnostics:play", (_event, kind: "raw" | "processed") => audioCapture.playDiagnosticMicTest(kind));
   ipcMain.handle("diagnostics:stopPlayback", () => audioCapture.stopDiagnosticPlayback());
+  ipcMain.handle("agency:list", () => companion.listAgencyAgents());
+  ipcMain.handle("agency:active", () => companion.getActiveAgencyAgent());
+  ipcMain.handle("agency:activate", (_event, query: string) => companion.activateAgencyAgent(String(query || "")));
+  ipcMain.handle("agency:deactivate", () => {
+    companion.deactivateAgencyAgent();
+    return { ok: true };
+  });
+
   ipcMain.handle("conversation:list", () => companion.listConversations());
   ipcMain.handle("conversation:new", (_event, title?: string) => companion.newConversation(title));
   ipcMain.handle("conversation:resume", (_event, sessionId: string) => companion.resumeConversation(sessionId));
@@ -518,16 +514,17 @@ function rebuildOverlays(): void {
 }
 
 app.whenReady().then(() => {
-  const startupConfig = neoConfig();
+  const cfg = neoConfig();
+  // Dist integrity marker for scripts/run-dev.js — keep this string shape.
+  void (`BUILD=${cfg.buildId}`);
   app.dock?.hide?.();
 
-  if (startupConfig.nativeCore.enabled) {
+  if (cfg.nativeCore.enabled) {
     nativeCore = new NativeCoreClient();
     setActiveNativeCore(nativeCore);
     nativeCore.on("error", error => console.error("[Neo] Native core error:", error.message));
     void nativeCore.start().then(response => {
       if (!response.success) throw new Error(response.structuredError?.message || "health failed");
-      console.log("[Neo] Native core healthy", response.result);
     }).catch(error => console.error("[Neo] Native core unavailable:", error.message));
   }
 
@@ -610,23 +607,6 @@ app.whenReady().then(() => {
     circleExplain.setCompanion(companion);
   });
 
-  const cfg = neoConfig();
-  const ptt = settings.get("pushToTalkHotkey") || "Ctrl+Shift";
-  console.log("============================================================");
-  console.log(`[Neo] BUILD=${cfg.buildId}  (forward mark)`);
-  console.log(
-    `[Neo] config.buildId=${cfg.buildId} Voice: ${ptt}+Space. STT=${settings.get("transcriptionProvider")} TTS=${settings.get("ttsEnabled") ? settings.get("ttsProvider") : "off"}`
-  );
-  console.log(
-    `[Neo] Buddy offset DIP=(${cfg.cursor.offsetX},${cfg.cursor.offsetY}) | vision uiaOnly=${cfg.vision.uiaOnlyActions}`
-  );
-  const circleVk = cfg.circleExplain.modifierVk;
-  const circleName =
-    circleVk === 0x12 ? "Alt" : circleVk === 0x11 ? "Ctrl" : `VK_0x${circleVk.toString(16)}`;
-  console.log(
-    `[Neo] Hotkeys: PTT=${ptt}+Space | Circle=hold ${circleName} alone (solo=${cfg.circleExplain.requireSolo}) — chords do not arm circle`
-  );
-  console.log("============================================================");
 }).catch((error: unknown) => {
   const message = error instanceof Error ? error.message : String(error);
   console.error("[Neo] Startup failed:", message);

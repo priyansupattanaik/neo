@@ -145,8 +145,6 @@
     <span id="level"><i id="level-fill"></i></span>
   </div>
   <script>
-    console.log('[Neo overlay] forward cursor mark + brush ready');
-
     const chip = document.getElementById('chip');
     const chipText = document.getElementById('chip-text');
     const levelFill = document.getElementById('level-fill');
@@ -333,29 +331,31 @@
         if (data.drawing) showChip(data.hint || 'Circle mode — draw, release…', 'circle');
       });
     }
+    function hidePointer() {
+      if (flyRaf) { cancelAnimationFrame(flyRaf); flyRaf = null; }
+      pointer.classList.remove('show', 'clicking');
+      hint.classList.remove('show');
+    }
+
+    // Single-cursor model: companion-cursor buddy is the only Neo mark.
+    // Never paint #pointer for fly/point — that is the duplicate-cursor bug
+    // (especially after circle-explain, which used to stick a mark mid-circle).
     if (window.neo && window.neo.onPoint) {
       window.neo.onPoint((tags) => {
+        hidePointer();
         if (!tags || !tags.length) return;
         const t = tags[0];
-        setPointer(t.x, t.y, 0, true);
         if (t.label) showHintAt(t.x, t.y, t.label);
-        setTimeout(() => pointer.classList.remove('show'), 1400);
       });
     }
     if (window.neo && window.neo.onFly) {
-      window.neo.onFly((data) => {
-        if (data.mode === 'companion') return;
-        flyAlong(data.points || [], data.durationMs, data.label, data.click);
-      });
+      window.neo.onFly(() => { hidePointer(); });
     }
     if (window.neo && window.neo.onFlySettle) {
-      window.neo.onFlySettle((data) => {
-        if (typeof data.x === 'number') {
-          setPointer(data.x, data.y, 0, true);
-          if (data.label) showHintAt(data.x, data.y, data.label);
-          if (data.click) pointer.classList.add('clicking');
-        }
-      });
+      window.neo.onFlySettle(() => { hidePointer(); });
+    }
+    if (window.neo && window.neo.onClearPointer) {
+      window.neo.onClearPointer(() => { hidePointer(); });
     }
     if (window.neo && window.neo.onStage) {
       window.neo.onStage(({ stage, label }) => {

@@ -82,9 +82,6 @@ export class GroqWhisperProvider implements TranscriptionProvider {
       const data = (await res.json()) as { text?: string };
       const text = (data.text || "").trim();
       if (text) this.finalCb?.(text);
-      console.log(
-        `[STT/Groq] model=${this.model} chars=${text.length} “${text.slice(0, 80)}”`
-      );
       return text;
     } finally {
       try {

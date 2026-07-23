@@ -145,7 +145,7 @@ export class AudioCapture {
       const detection = await this.detectSpeech(pcm);
       updateVerificationState({ vadState: detection.available ? (detection.hasSpeech ? "speech" : "silence") : "unavailable" });
       diagnostic?.updateVad(detection);
-      if (detection.available && detection.hasSpeech !== true) return { error: "No speech detected" };
+      // Soft VAD: false negatives must not kill voice — STT is the authority
       this.broadcastStage("transcribing", dictation ? "Dictating…" : "Transcribing your voice…");
       const sttStartedAt = Date.now();
       const transcript = await this.transcribe(pcm, dictation);
@@ -177,7 +177,6 @@ export class AudioCapture {
       traceLog("vad", "analyzing speech");
       const detection = await vadWorker().detect(pcm);
       if (!detection.available) console.warn(`[Neo] Silero VAD unavailable (${detection.reason || "unknown"}); continuing to STT`);
-      else console.log(`[Neo] Silero VAD speech=${detection.hasSpeech} speechMs=${detection.speechMs} segments=${detection.segments}`);
       return detection;
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
@@ -204,10 +203,6 @@ export class AudioCapture {
             Math.round((pcm.length / 2 / 16000) * 1000);
           const rms = meta?.rms ?? computePcmRms(pcm);
 
-          console.log(
-            `[Neo] Voice PCM received: ${pcm.length} bytes, ~${durationMs}ms, rms=${rms.toFixed(4)}`
-          );
-
           if (pcm.length < 1600) {
             // < ~50ms of audio
             this.broadcastStage("error", "Recording too short — hold longer");
@@ -221,12 +216,9 @@ export class AudioCapture {
           }
 
           const detection = await this.detectSpeech(pcm);
-      updateVerificationState({ vadState: detection.available ? (detection.hasSpeech ? "speech" : "silence") : "unavailable" });
+          updateVerificationState({ vadState: detection.available ? (detection.hasSpeech ? "speech" : "silence") : "unavailable" });
           diagnostic?.updateVad(detection);
-          if (detection.available && detection.hasSpeech !== true) {
-            this.broadcastStage("error", "No speech detected");
-            return { error: "No speech detected" };
-          }
+          // Soft VAD: continue to STT even if Silero reports silence (false negatives)
 
           this.broadcastStage("transcribing", "Transcribing your voice…");
           const transcript = await this.transcribe(pcm);
@@ -239,10 +231,6 @@ export class AudioCapture {
             };
           }
 
-          console.log(
-            `[Neo] Transcript (${transcript.length} chars):`,
-            transcript
-          );
           this.notifyChat("voice:transcript", transcript);
           this.broadcastStage("querying", "Thinking about your screen…");
 
@@ -252,10 +240,6 @@ export class AudioCapture {
 
           const response = await this.companion.processQuery(transcript);
           diagnostic?.finish({ transcript, provider: String(this.settings.get("transcriptionProvider")) });
-          console.log(
-            `[Neo] Voice answer (${response.length} chars):`,
-            response.slice(0, 160)
-          );
           return { transcript, response };
         } catch (err: unknown) {
           const msg = err instanceof Error ? err.message : String(err);
@@ -276,8 +260,8 @@ export class AudioCapture {
           traceLog("audio", "renderer compatibility dictation processing");
           const pcm = Buffer.from(audioData);
           const detection = await this.detectSpeech(pcm);
-      updateVerificationState({ vadState: detection.available ? (detection.hasSpeech ? "speech" : "silence") : "unavailable" });
-          if (detection.available && detection.hasSpeech !== true) return { error: "No speech detected" };
+          updateVerificationState({ vadState: detection.available ? (detection.hasSpeech ? "speech" : "silence") : "unavailable" });
+          // Soft VAD — STT decides if speech is present
           const transcript = await this.transcribe(pcm, true);
           if (!transcript || !transcript.trim()) {
             return { error: "No speech detected" };
@@ -316,18 +300,75 @@ export class AudioCapture {
     pcmBuffer: Buffer,
     forceLocal = false
   ): Promise<string> {
-    const providerName = forceLocal ? "faster-whisper-local" : String(this.settings.get("transcriptionProvider"));
     const segments = segmentPcm16(pcmBuffer);
-    traceLog("stt", `provider=${providerName} segments=${segments.length}`);
-    console.log(`[Neo] Transcribing with provider: ${providerName}; segments=${segments.length}`);
+    const order = forceLocal
+      ? (["faster-whisper-local"] as const)
+      : this.sttFallbackOrder();
+    traceLog("stt", `providers=${order.join("→")} segments=${segments.length}`);
+
     const transcripts: string[] = [];
     for (const segment of segments) {
-      const provider = forceLocal ? new FasterWhisperLocalProvider() : createTranscriptionProvider(this.settings);
-      await provider.start();
-      provider.sendAudio(segment);
-      transcripts.push(await provider.stop());
+      transcripts.push(await this.transcribeSegmentWithFallback(segment, order));
     }
     return mergeTranscriptionSegments(transcripts);
+  }
+
+  /** Preferred STT first, then free/local fallbacks so voice never dies on one 401. */
+  private sttFallbackOrder(): string[] {
+    const primary = String(this.settings.get("transcriptionProvider") || "groq");
+    const groqKey = (this.settings.get("groqApiKey") || process.env.GROQ_API_KEY || "").trim();
+    const order: string[] = [primary];
+    if (primary !== "groq" && groqKey) order.push("groq");
+    if (primary !== "faster-whisper-local") order.push("faster-whisper-local");
+    if (primary !== "whisper-local") order.push("whisper-local");
+    return [...new Set(order)];
+  }
+
+  private makeSttProvider(name: string): ReturnType<typeof createTranscriptionProvider> {
+    if (name === "faster-whisper-local") return new FasterWhisperLocalProvider();
+    if (name === "whisper-local") {
+      const { WhisperLocalProvider } = require("../services/transcription/whisper-local");
+      return new WhisperLocalProvider();
+    }
+    if (name === "groq") {
+      const { GroqWhisperProvider } = require("../services/transcription/groq");
+      return new GroqWhisperProvider(
+        this.settings.get("groqApiKey") || process.env.GROQ_API_KEY || ""
+      );
+    }
+    if (name === "assemblyai") {
+      const { AssemblyAIProvider } = require("../services/transcription/assemblyai");
+      return new AssemblyAIProvider(this.settings.get("assemblyaiApiKey"));
+    }
+    if (name === "openai") {
+      const { OpenAITranscriptionProvider } = require("../services/transcription/openai");
+      return new OpenAITranscriptionProvider(this.settings.get("openaiApiKey"));
+    }
+    return createTranscriptionProvider(this.settings);
+  }
+
+  private async transcribeSegmentWithFallback(
+    segment: Buffer,
+    order: readonly string[]
+  ): Promise<string> {
+    let lastError: unknown;
+    for (const name of order) {
+      try {
+        const provider = this.makeSttProvider(name);
+        await provider.start();
+        provider.sendAudio(segment);
+        return await provider.stop();
+      } catch (error) {
+        lastError = error;
+        console.warn(
+          `[Neo] STT ${name} failed; trying next fallback:`,
+          error instanceof Error ? error.message : error
+        );
+      }
+    }
+    throw lastError instanceof Error
+      ? lastError
+      : new Error(String(lastError || "All STT providers failed"));
   }
 
   private notifyChat(channel: string, data: unknown): void {

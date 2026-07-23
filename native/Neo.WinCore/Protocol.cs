@@ -114,7 +114,11 @@ internal static class Protocol
                     break;
                 case "memory_get_context":
                     result = NativeMemory.GetContext(RequiredString(root, "sessionId"), OptionalInt(root, "recentLimit", 24), OptionalInt(root, "tokenBudget", 16000));
-                    break;                case "memory_delete_session":
+                    break;
+                case "memory_search":
+                    result = NativeMemory.SearchMessages(RequiredString(root, "query"), OptionalInt(root, "limit", 12));
+                    break;
+                case "memory_delete_session":
                     result = NativeMemory.DeleteSession(RequiredString(root, "sessionId"));
                     break;
                 case "memory_clear_all":

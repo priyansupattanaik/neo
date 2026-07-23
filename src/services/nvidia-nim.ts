@@ -462,6 +462,29 @@ export class NvidiaNimService {
   }
 
   /**
+   * Text-only chat for Agency consult personas (no vision, no OS tools).
+   */
+  async textChat(params: {
+    system: string;
+    user: string;
+    history?: ConversationEntry[];
+    maxTokens?: number;
+  }): Promise<string> {
+    const messages: Array<Record<string, unknown>> = [
+      { role: "system", content: params.system },
+    ];
+    for (const h of (params.history || []).slice(-8)) {
+      messages.push({ role: h.role, content: h.content.slice(0, 2000) });
+    }
+    messages.push({ role: "user", content: params.user });
+    return this.chatCompletions(messages, {
+      max_tokens: params.maxTokens ?? 700,
+      temperature: 0.3,
+      preferProvider: "groq",
+    });
+  }
+
+  /**
    * Text-only ReAct planner: pick the next desktop tool when heuristics are stuck.
    * Returns null if the model says done or parse fails.
    */
@@ -674,8 +697,6 @@ Next tool JSON:`;
             } catch {
               /* ignore */
             }
-          } else {
-            console.log(`[Neo/Vision] ${backend.name} model=${model} ok`);
           }
           return text;
         } catch (err) {

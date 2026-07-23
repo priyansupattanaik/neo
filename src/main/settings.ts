@@ -20,9 +20,13 @@ interface SettingsSchema {
   assemblyaiApiKey: string;
   elevenlabsApiKey: string;
   cartesiaApiKey: string;
+  /** Fish Audio TTS — https://fish.audio — from .env only */
+  fishAudioApiKey: string;
+  fishAudioModel: string;
+  fishAudioVoiceId: string;
   transcriptionProvider: "faster-whisper-local" | "assemblyai" | "openai" | "whisper-local" | "groq";
   ttsEnabled: boolean;
-  ttsProvider: "elevenlabs" | "openai" | "local" | "cartesia" | "edge" | "winrt";
+  ttsProvider: "elevenlabs" | "openai" | "local" | "cartesia" | "edge" | "winrt" | "fish" | "fish-audio";
   elevenlabsVoiceId: string;
   openaiTtsVoice: string;
   cartesiaVoiceId: string;
@@ -50,6 +54,9 @@ const ENV_ONLY_KEYS: Array<keyof SettingsSchema> = [
   "cartesiaApiKey",
   "cartesiaVoiceId",
   "cartesiaModelId",
+  "fishAudioApiKey",
+  "fishAudioModel",
+  "fishAudioVoiceId",
   "elevenlabsVoiceId",
   "openaiTtsVoice",
   "transcriptionProvider",
@@ -65,16 +72,19 @@ const defaults: SettingsSchema = {
   nvidiaNimApiKey: "",
   nvidiaModel: "nvidia/llama-3.1-nemotron-nano-vl-8b-v1",
   groqApiKey: "",
-  groqModel: "meta-llama/llama-4-scout-17b-16e-instruct",
+  groqModel: "qwen/qwen3.6-27b",
   openaiApiKey: "",
   assemblyaiApiKey: "",
   elevenlabsApiKey: "",
   cartesiaApiKey: "",
+  fishAudioApiKey: "",
+  fishAudioModel: "s2-pro",
+  fishAudioVoiceId: "",
   /** Default groq (free Whisper); falls back in createTranscriptionProvider. */
   transcriptionProvider: "faster-whisper-local",
   ttsEnabled: true,
-  /** Local speech by default; optional Cartesia voice remains explicit. */
-  ttsProvider: "local",
+  /** Fish Audio when FISH_API_KEY is set; otherwise local SAPI chain. */
+  ttsProvider: "fish",
   elevenlabsVoiceId: "kPzsL2i3teMYv0FxEYQ6",
   openaiTtsVoice: "alloy",
   /**
@@ -112,16 +122,24 @@ function normalizeTranscriptionProvider(
 function normalizeTtsProvider(
   value: string | undefined
 ): SettingsSchema["ttsProvider"] {
-  // Neo uses Cartesia for natural voice; other providers only if explicitly set.
   if (
     value === "openai" ||
     value === "local" ||
     value === "elevenlabs" ||
     value === "cartesia" ||
     value === "edge" ||
-    value === "winrt"
+    value === "winrt" ||
+    value === "fish" ||
+    value === "fish-audio"
   ) {
-    return value;
+    return value === "fish-audio" ? "fish" : value;
+  }
+  // Default to Fish when a key is present in the environment
+  if (
+    process.env.FISH_API_KEY?.trim() ||
+    process.env.FISH_AUDIO_API_KEY?.trim()
+  ) {
+    return "fish";
   }
   return "local";
 }
@@ -153,11 +171,14 @@ function readEnvSettings(env: Record<string, string>): Partial<SettingsSchema> {
     assemblyaiApiKey: env.ASSEMBLYAI_API_KEY || "",
     elevenlabsApiKey: env.ELEVENLABS_API_KEY || "",
     cartesiaApiKey: env.CARTESIA_API_KEY || "",
+    fishAudioApiKey: env.FISH_API_KEY || env.FISH_AUDIO_API_KEY || "",
+    fishAudioModel: env.FISH_AUDIO_MODEL || env.FISH_MODEL || "s2-pro",
+    fishAudioVoiceId: env.FISH_AUDIO_VOICE_ID || env.FISH_REFERENCE_ID || "",
     transcriptionProvider: normalizeTranscriptionProvider(
       env.TRANSCRIPTION_PROVIDER
     ),
     ttsEnabled: parseEnvBoolean(env.TTS_ENABLED, defaults.ttsEnabled, "TTS_ENABLED"),
-    ttsProvider: normalizeTtsProvider(env.TTS_PROVIDER),
+    ttsProvider: normalizeTtsProvider(env.TTS_PROVIDER || env.NEO_TTS_PROVIDER),
     elevenlabsVoiceId: env.ELEVENLABS_VOICE_ID || "",
     openaiTtsVoice: env.OPENAI_TTS_VOICE || "",
     cartesiaVoiceId: env.CARTESIA_VOICE_ID || "",
@@ -197,14 +218,35 @@ export class SettingsStore {
     try { this.migration = migrateLegacyUxSettings(userDataPath); } catch (error) { console.warn("[Neo] Legacy UX settings migration skipped:", error); }
     const cwd = process.cwd();
     const userEnvPath = path.join(userDataPath, ".env");
+    const projectEnvPath = path.join(cwd, ".env");
+    // Packaged: prefer AppData. Dev: project .env wins (load AppData first, then project overwrites).
+    const packaged = app.isPackaged;
     this.envPath = process.env.NEO_ENV_PATH?.trim()
       ? path.resolve(process.env.NEO_ENV_PATH.trim())
-      : fs.existsSync(userEnvPath)
+      : packaged && fs.existsSync(userEnvPath)
         ? userEnvPath
-        : path.join(cwd, ".env");
+        : fs.existsSync(projectEnvPath)
+          ? projectEnvPath
+          : userEnvPath;
 
-    // Load .env → process.env, then build config from env only
+    // Merge env files: base then override so project keys beat stale AppData cartesia, etc.
+    if (fs.existsSync(userEnvPath) && this.envPath !== userEnvPath) {
+      loadDotEnvFile(userEnvPath);
+    }
     loadDotEnvFile(this.envPath);
+    // Force-apply project file over process.env for TTS/provider keys in development
+    if (!packaged && fs.existsSync(projectEnvPath)) {
+      const forced = loadDotEnvFile(projectEnvPath);
+      for (const [key, value] of Object.entries(forced)) {
+        if (
+          /^(TTS_|FISH_|CARTESIA_|TRANSCRIPTION_|GROQ_|NVIDIA_|NEO_TTS|NEO_STT|NEO_AI)/i.test(
+            key
+          )
+        ) {
+          process.env[key] = value;
+        }
+      }
+    }
     const fromEnv = readEnvSettings(envSnapshot());
 
     this.data = { ...defaults };
@@ -236,6 +278,13 @@ export class SettingsStore {
     if (!this.data.groqModel?.trim()) {
       this.data.groqModel = defaults.groqModel;
     }
+    // Llama-4 Scout/Maverick were removed from free Groq vision — map to Qwen
+    if (
+      /llama-4-scout|llama-4-maverick/i.test(this.data.groqModel) ||
+      this.data.groqModel.includes("does not exist")
+    ) {
+      this.data.groqModel = "qwen/qwen3.6-27b";
+    }
 
 
     if (!this.data.cartesiaVoiceId?.trim()) {
@@ -247,11 +296,6 @@ export class SettingsStore {
 
     const hasNvidia = !!this.data.nvidiaNimApiKey?.trim();
     const hasGroq = !!this.data.groqApiKey?.trim();
-    const hasCartesia = !!this.data.cartesiaApiKey?.trim();
-    console.log(
-      `[Neo] Config from .env (${this.envPath}) — NVIDIA=${hasNvidia ? "yes" : "no"} Groq=${hasGroq ? "yes" : "no"} Cartesia=${hasCartesia ? "yes" : "no"} TTS=${this.data.ttsProvider} voice=${(this.data.cartesiaVoiceId || "").slice(0, 8)}… provider=${this.data.aiProvider} model=${hasNvidia ? this.data.nvidiaModel : hasGroq ? this.data.groqModel : "(none)"}`
-    );
-
     if (!hasNvidia && !hasGroq) {
       console.warn(
         "[Neo] Local VLM is not configured; screen reasoning needs local model paths or an explicit cloud provider"
