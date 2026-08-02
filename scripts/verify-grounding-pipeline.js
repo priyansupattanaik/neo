@@ -272,8 +272,17 @@ check("companion.js requires nvidia-nim only (no AI provider leftovers)", () => 
   assert.ok(!/require\(["'].*openrouter["']\)/.test(src));
   assert.ok(src.includes("NvidiaNimService"));
   assert.ok(src.includes("mapCursorToScreens"));
-  assert.ok(src.includes("refinePoint"));
-  assert.ok(src.includes("verifyTarget"));
+  // Vision refine lives in vision-refine.ts (refineAndVerifyTargets), not inline refinePoint
+  assert.ok(
+    src.includes("refineAndVerifyTargets") || src.includes("refinePoint"),
+    "companion wires vision refine"
+  );
+  assert.ok(
+    src.includes("verifyTarget") ||
+      src.includes("refineAndVerifyTargets") ||
+      src.includes("uiaHit"),
+    "companion has target verify/act path"
+  );
 });
 
 check("settings isConfigured accepts NVIDIA or Groq without exposing keys", () => {

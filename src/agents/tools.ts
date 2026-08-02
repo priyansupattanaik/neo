@@ -16,7 +16,7 @@ import {
   scanUiAutomation,
   UiaElement,
 } from "../main/uia";
-import { clickAt, flyPointerTo, pointAt } from "../main/pointer";
+import { flyToUiaCenter } from "../main/pointer";
 import { focusWindow } from "../main/window-focus";
 import {
   focusAddressBar,
@@ -230,16 +230,12 @@ const mutating = call.tool === "open_path" || call.tool === "open_app" || call.t
         if (reactConfig.stepThrough && !await waitForStep(`${call.label} [${el.source}:${el.automationId || el.name}:${el.type}]`)) return { ok: false, detail: "cancelled before click_uia", data: { cancelled: true } };
         const beforeHash = observationSignature(await observeQuick());
         const doClick = ctx.autoClick && args.click !== false;
-        // Neo-style: fly triangle + native cursor, then UIA invoke or click
+        // Always fly the real cursor to the control (physical UIA center when known)
         try {
-          if (doClick) {
-            await flyPointerTo(el.cx, el.cy, {
-              label: el.name || query,
-              click: false, // move first; click via UIA or second pass
-            });
-          } else {
-            await pointAt(el.cx, el.cy, el.name || query);
-          }
+          await flyToUiaCenter(el, {
+            label: el.name || query,
+            click: false, // move first; activate via UIA or mouse second
+          });
         } catch (err) {
           logCrewAgent(
             "Tool",
@@ -257,7 +253,7 @@ const mutating = call.tool === "open_path" || call.tool === "open_app" || call.t
           }
         }
         if (doClick) {
-          await clickAt(el.cx, el.cy, el.name || query);
+          await flyToUiaCenter(el, { label: el.name || query, click: true });
         }
         return {
           ok: true,
@@ -274,20 +270,37 @@ const mutating = call.tool === "open_path" || call.tool === "open_app" || call.t
         if (dryRun) return dryRunResult(call, { text });
         await ensureFocus(ctx, 3000);
         const beforeHash = observationSignature(await observeQuick());
-        // Prefer search edit if available
+        // Prefer search/edit field; always move cursor so multi-step is visible
         const search = await findSearchEdit(1500);
         if (search) {
+          try {
+            await flyToUiaCenter(search, {
+              label: search.name || "field",
+              click: false,
+            });
+          } catch {
+            /* non-fatal */
+          }
           if (search.source === "uia") {
             const inv = await invokeUiaElement(search);
             if (!inv.ok) {
-              await clickAt(search.cx, search.cy, search.name || "search");
-            } else {
-              await pointAt(search.cx, search.cy, search.name || "search");
+              await flyToUiaCenter(search, { click: true });
             }
           } else {
-            await clickAt(search.cx, search.cy, search.name || "search");
+            await flyToUiaCenter(search, { click: true });
           }
           await sleep(100);
+        } else {
+          // No search box — still show motion into the focused document/edit
+          try {
+            const scan = await scanUiAutomation({ maxElements: 80 });
+            const edit =
+              scan.elements.find((e) => /edit|document/i.test(e.type)) ||
+              scan.elements.find((e) => e.type === "Window");
+            if (edit) await flyToUiaCenter(edit, { click: true });
+          } catch {
+            /* non-fatal */
+          }
         }
         await replaceFieldText(text);
         if (args.submit) {
@@ -307,17 +320,25 @@ const mutating = call.tool === "open_path" || call.tool === "open_app" || call.t
           await typeChar("/");
           return { ok: true, detail: "pressed /", data: { key, beforeHash } };
         }
-        if (key === "enter") {
+        if (key === "enter" || key === "return") {
           await pressEnter();
           return { ok: true, detail: "Enter", data: { key, beforeHash } };
+        }
+        if (key === "tab") {
+          await pressChordVks([0x09]);
+          return { ok: true, detail: "Tab", data: { key, beforeHash } };
+        }
+        if (key === "escape" || key === "esc") {
+          await pressChordVks([0x1b]);
+          return { ok: true, detail: "Escape", data: { key, beforeHash } };
         }
         if (key === "ctrl+l" || key === "address") {
           await focusAddressBar();
           return { ok: true, detail: "Ctrl+L", data: { key, beforeHash } };
         }
         if (key === "ctrl+a") {
-          await typeText(""); // no-op fallback
-          return { ok: false, detail: "Ctrl+A is not implemented" };
+          await pressChordVks([0x11, 0x41]); // Ctrl+A
+          return { ok: true, detail: "Ctrl+A", data: { key, beforeHash } };
         }
         await typeText(key);
         return { ok: true, detail: `hotkey ${key}`, data: { key, beforeHash } };

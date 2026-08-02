@@ -34,6 +34,10 @@ export class HotkeyManager {
   private nativePollBackoffUntil = 0;
   private activeTraceId: string | null = null;
   private nativeCaptureHandler: ((wavPath: string, dictation: boolean, metadata: NativeCaptureResult) => Promise<{ error?: string }>) | null = null;
+  /** Auto-stop long hold-to-talk before native max duration drops the buffer. */
+  private captureWatchTimer: ReturnType<typeof setInterval> | null = null;
+  private captureStartedAt = 0;
+  private captureIsDictation = false;
 
   constructor(settings: SettingsStore) {
     this.settings = settings;
@@ -119,7 +123,8 @@ export class HotkeyManager {
 
   private async pollNativeHotkeys(): Promise<void> {
     if (this.nativePollBusy) return;
-    if (Date.now() < this.nativePollBackoffUntil) return;
+    // Never back off while a capture is live — missing key-up kills long voice
+    if (!this.isRecording && !this.isDictating && Date.now() < this.nativePollBackoffUntil) return;
     const native = getActiveNativeCore();
     if (!native) return;
     this.nativePollBusy = true;
@@ -128,7 +133,7 @@ export class HotkeyManager {
       const response = await native.request<{ events: Array<{ id: string; type: "down" | "up" }> }>(
         "get_hotkey_state",
         {},
-        800
+        this.isRecording || this.isDictating ? 1500 : 800
       );
       if (!response.success || !response.result) return;
       this.nativePollFailures = 0;
@@ -143,15 +148,26 @@ export class HotkeyManager {
       }
     } catch {
       this.nativePollFailures += 1;
-      // Back off so timeouts do not spam the console or starve other native commands
-      const delay = Math.min(8000, 400 * this.nativePollFailures);
-      this.nativePollBackoffUntil = Date.now() + delay;
+      // While recording, keep polling — do not disable the timer (long voice fix)
+      if (!this.isRecording && !this.isDictating) {
+        const delay = Math.min(8000, 400 * this.nativePollFailures);
+        this.nativePollBackoffUntil = Date.now() + delay;
+      }
       if (this.nativePollFailures === 1 || this.nativePollFailures % 20 === 0) {
         console.warn(
-          `[Neo] Native hotkey poll timed out (x${this.nativePollFailures}); toggle hotkeys still work`
+          `[Neo] Native hotkey poll timed out (x${this.nativePollFailures}); ${
+            this.isRecording || this.isDictating
+              ? "still listening — will keep polling"
+              : "toggle hotkeys still work"
+          }`
         );
       }
-      if (this.nativePollFailures >= 8 && this.nativePollTimer) {
+      if (
+        this.nativePollFailures >= 8 &&
+        this.nativePollTimer &&
+        !this.isRecording &&
+        !this.isDictating
+      ) {
         clearInterval(this.nativePollTimer);
         this.nativePollTimer = null;
       }
@@ -171,21 +187,62 @@ export class HotkeyManager {
       traceLog("hotkey", dictation ? "dictation capture start" : "push-to-talk capture start");
       // Barge-in: stop speech before opening the microphone.
       await native.request("stop_playback", {}, 1000).catch(() => undefined);
-      const response = await native.request("start_audio_capture", { maxDurationMs: neoConfig().localAudio.sttMaxUtteranceMs }, 7000);
+      const maxMs = neoConfig().localAudio.sttMaxUtteranceMs;
+      const response = await native.request("start_audio_capture", { maxDurationMs: maxMs }, 7000);
       if (!response.success) throw new Error(response.structuredError?.message || "native capture failed to start");
       if (dictation) this.isDictating = true;
       else this.isRecording = true;
+      this.captureIsDictation = dictation;
+      this.captureStartedAt = Date.now();
       setVoiceBusy(true);
-      this.broadcastStage("recording", dictation ? "Dictating… press the hotkey again to stop" : "Listening… release the hotkey to stop");
+      this.broadcastStage(
+        "recording",
+        dictation
+          ? "Dictating… press the hotkey again to stop"
+          : "Listening… hold and speak, release when finished (long answers OK)"
+      );
+      this.startCaptureWatch(maxMs);
     } catch (error) {
       setVoiceBusy(false);
       this.broadcastStage("error", error instanceof Error ? error.message : String(error));
     }
   }
 
+  private startCaptureWatch(maxMs: number): void {
+    if (this.captureWatchTimer) clearInterval(this.captureWatchTimer);
+    // Auto-stop a few seconds before native max so we still flush a valid WAV
+    const stopAt = Math.max(5_000, maxMs - 2_000);
+    this.captureWatchTimer = setInterval(() => {
+      if (!this.isRecording && !this.isDictating) {
+        if (this.captureWatchTimer) clearInterval(this.captureWatchTimer);
+        this.captureWatchTimer = null;
+        return;
+      }
+      const elapsed = Date.now() - this.captureStartedAt;
+      if (elapsed >= stopAt) {
+        const dictation = this.captureIsDictation;
+        void this.stopNativeCapture(dictation);
+        this.broadcastStage(
+          "transcribing",
+          "Max listening length reached — processing everything you said…"
+        );
+      } else if (elapsed >= 8_000 && elapsed % 4000 < 600) {
+        const left = Math.max(0, Math.round((stopAt - elapsed) / 1000));
+        this.broadcastStage(
+          "recording",
+          `Listening… ${Math.round(elapsed / 1000)}s (release to finish, ~${left}s max left)`
+        );
+      }
+    }, 500);
+  }
+
   private async stopNativeCapture(dictation: boolean): Promise<void> {
     const native = getActiveNativeCore();
     if (!native || !this.nativeCaptureHandler) return;
+    if (this.captureWatchTimer) {
+      clearInterval(this.captureWatchTimer);
+      this.captureWatchTimer = null;
+    }
     if (dictation) this.isDictating = false;
     else this.isRecording = false;
     setVoiceBusy(false);
@@ -193,12 +250,13 @@ export class HotkeyManager {
     try {
       if (this.activeTraceId) beginTrace(this.activeTraceId);
       traceLog("hotkey", "capture stop");
-      const response = await native.request<NativeCaptureResult>("stop_audio_capture", {}, 7000);
+      // Long captures need more than 7s to flush WAV to disk
+      const response = await native.request<NativeCaptureResult>("stop_audio_capture", {}, 30_000);
       if (!response.success || !response.result?.path) throw new Error(response.structuredError?.message || "native capture failed to stop");
       response.result.traceId = this.activeTraceId || undefined;
       const result = await this.nativeCaptureHandler(response.result.path, dictation, response.result);
       this.activeTraceId = null;
-      if (result.error) this.broadcastStage("error", result.error.slice(0, 80));
+      if (result.error) this.broadcastStage("error", result.error.slice(0, 120));
     } catch (error) {
       this.broadcastStage("error", error instanceof Error ? error.message : String(error));
     }

@@ -6,6 +6,7 @@
  */
 import { screen } from "electron";
 import { neoConfig } from "../config/neo-config";
+import { getActiveNativeCore } from "./native-core";
 import {
   movePathPhysical,
   setCursorPosPhysical,
@@ -44,8 +45,7 @@ export async function moveMouseAbsolute(dipX: number, dipY: number): Promise<voi
 }
 
 /**
- * Human-like move: cubic Bezier samples → single PS MovePath call.
- * Always ends with a precision snap so movement is visible and reliable.
+ * Human-like move in Electron DIP space (legacy / window bounds path).
  */
 export async function smoothMoveMouse(
   dipToX: number,
@@ -55,7 +55,44 @@ export async function smoothMoveMouse(
   const target = dipToPhysical(dipToX, dipToY);
   const curDip = getCursorDip();
   const from = dipToPhysical(curDip.x, curDip.y);
+  await smoothMoveBetween(from, target, opts);
+}
 
+/**
+ * Human-like move in native physical pixels (UIA phys centers, SetCursorPos space).
+ */
+export async function smoothMoveMousePhysical(
+  physX: number,
+  physY: number,
+  opts?: { durationMs?: number; click?: boolean; double?: boolean }
+): Promise<void> {
+  const target = { x: Math.round(physX), y: Math.round(physY) };
+  // Prefer native cursor read so path starts from real physical position
+  let from = dipToPhysical(getCursorDip().x, getCursorDip().y);
+  try {
+    const native = getActiveNativeCore();
+    if (native) {
+      const cur = await native.request<{ x: number; y: number }>(
+        "get_cursor_position",
+        {},
+        1500
+      );
+      if (cur.success && cur.result) {
+        from = { x: cur.result.x, y: cur.result.y };
+      }
+    }
+  } catch {
+    /* keep Electron fallback */
+  }
+  await smoothMoveBetween(from, target, opts);
+}
+
+/** Shared Bezier path → MovePath; always ends with a precision snap. */
+async function smoothMoveBetween(
+  from: { x: number; y: number },
+  target: { x: number; y: number },
+  opts?: { durationMs?: number; click?: boolean; double?: boolean }
+): Promise<void> {
   const dist = Math.hypot(target.x - from.x, target.y - from.y);
   const m = neoConfig().mouse;
 
@@ -106,7 +143,8 @@ export async function smoothMoveMouse(
   }
   points.push({ x: target.x, y: target.y });
 
-  const sleepMs = Math.max(2, Math.round(durationMs / Math.max(1, steps)));
+  // Native pipe clamps sleepMs to 100; keep per-step delay visible but legal
+  const sleepMs = Math.max(4, Math.min(100, Math.round(durationMs / Math.max(1, steps))));
 
   try {
     await movePathPhysical(points, {

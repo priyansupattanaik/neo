@@ -100,6 +100,20 @@ function defaultApps(): AppEntry[] {
       process: "calculatorapp",
       titleHints: ["calculator"],
     },
+    {
+      id: "vscode",
+      aliases: [
+        "vscode",
+        "vs code",
+        "visual studio code",
+        "code",
+        "code editor",
+      ],
+      // `code` CLI when installed; shell start also resolves "Code" app name on Windows
+      cmd: "code",
+      process: "code",
+      titleHints: ["visual studio code", "vscode", "code"],
+    },
   ];
 }
 

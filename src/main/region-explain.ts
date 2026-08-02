@@ -12,6 +12,7 @@ import {
   stripPointTags,
   isBrokenVisionAnswer,
   humanizeCompanionAnswer,
+  isPlanningLeakText,
 } from "../services/nvidia-nim";
 import { localPlanner } from "../services/local-planner";
 import { localVlm } from "../services/local-vlm";
@@ -280,26 +281,20 @@ export async function runExplainRegion(
 
     answer = humanizeCompanionAnswer(stripPointTags(answer || "")) || "";
 
-    // Never dump raw OCR/URLs as the primary answer for an image region
+    // Reject planning leaks, meta lab notes, and OCR-only label dumps
     const looksLikeLabelDump =
       !answer ||
       isBrokenVisionAnswer(answer) ||
-      /circled a section|looking at the crop|bounding box|UI controls list|<think/i.test(
+      isPlanningLeakText(answer) ||
+      /circled a section|looking at the crop|bounding box|UI controls list|<think|formulate|draft the response|neo persona/i.test(
         answer
       ) ||
       isLabelDumpAnswer(answer, cleanNames);
 
     if (looksLikeLabelDump) {
-      if (cleanNames.length >= 2 && cleanNames.every((n) => n.length < 40)) {
-        // Soft last resort: content-ish words only, not hostnames
-        const words = cleanNames.filter((n) => !isNoiseRegionLabel(n) && /\s|[A-Za-z]{4,}/.test(n));
-        answer = words.length
-          ? `I'm having trouble describing that image clearly. The readable labels look like: ${words.slice(0, 5).join(", ")}. Circle a bit larger on the figure itself and I'll try again.`
-          : "I'm not getting a clear read of that image — try circling the figure a bit larger (avoid the address bar).";
-      } else {
-        answer =
-          "I'm not getting a clear read of that image — try circling the figure a bit larger (avoid the address bar).";
-      }
+      // Never speak model drafts or CDN junk — ask for a cleaner circle
+      answer =
+        "I couldn't get a clean read on that selection. Circle the main figure a bit larger (skip the address bar) and I'll explain it properly.";
     }
 
     clearOverlayPointer();

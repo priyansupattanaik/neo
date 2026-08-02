@@ -171,16 +171,26 @@ export class AudioCapture {
       try { fs.unlinkSync(resolved); } catch { /* already removed or unavailable */ }
     }
   }
+  private vadUnavailableLogged = false;
+
   private async detectSpeech(pcm: Buffer): Promise<SpeechDetection> {
     if (!neoConfig().localAudio.vadEnabled) return { available: false, reason: "disabled" };
     try {
       traceLog("vad", "analyzing speech");
       const detection = await vadWorker().detect(pcm);
-      if (!detection.available) console.warn(`[Neo] Silero VAD unavailable (${detection.reason || "unknown"}); continuing to STT`);
+      if (!detection.available && !this.vadUnavailableLogged) {
+        this.vadUnavailableLogged = true;
+        console.warn(
+          `[Neo] Silero VAD unavailable (${detection.reason || "unknown"}); continuing to STT without local VAD`
+        );
+      }
       return detection;
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      console.warn(`[Neo] Silero VAD failed; continuing to STT: ${reason}`);
+      if (!this.vadUnavailableLogged) {
+        this.vadUnavailableLogged = true;
+        console.warn(`[Neo] Silero VAD failed; continuing to STT: ${reason}`);
+      }
       return { available: false, reason };
     }
   }
@@ -297,18 +307,47 @@ export class AudioCapture {
     pcmBuffer: Buffer,
     forceLocal = false
   ): Promise<string> {
-    // Single configured provider only — no multi-provider fallback chain
-    const segments = segmentPcm16(pcmBuffer);
+    // Long utterances: split into ~45s segments so cloud STT accepts them
+    // (Groq/OpenAI fail or truncate large single uploads).
+    const segmentMs = Math.min(
+      45_000,
+      Math.max(15_000, Math.floor(neoConfig().localAudio.sttMaxUtteranceMs / 6))
+    );
+    const segments = segmentPcm16(pcmBuffer, segmentMs, 800);
+    if (!segments.length) return "";
     const transcripts: string[] = [];
-    for (const segment of segments) {
-      const provider = forceLocal
-        ? new FasterWhisperLocalProvider()
-        : createTranscriptionProvider(this.settings);
-      await provider.start();
-      provider.sendAudio(segment);
-      transcripts.push(await provider.stop());
+    const errors: string[] = [];
+    for (let i = 0; i < segments.length; i++) {
+      const segment = segments[i];
+      const sec = Math.round(segment.length / 32); // 16kHz mono pcm16 ≈ 32 bytes/ms
+      if (segments.length > 1) {
+        this.broadcastStage(
+          "transcribing",
+          `Transcribing part ${i + 1}/${segments.length} (~${Math.max(1, Math.round(sec / 1000))}s)…`
+        );
+      }
+      try {
+        const provider = forceLocal
+          ? new FasterWhisperLocalProvider()
+          : createTranscriptionProvider(this.settings);
+        await provider.start();
+        provider.sendAudio(segment);
+        const part = await provider.stop();
+        if (part?.trim()) transcripts.push(part.trim());
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        errors.push(msg);
+        console.warn(`[Neo] STT segment ${i + 1}/${segments.length} failed:`, msg);
+      }
     }
-    return mergeTranscriptionSegments(transcripts);
+    const merged = mergeTranscriptionSegments(transcripts);
+    if (merged) return merged;
+    if (errors.length) {
+      throw new Error(
+        `Transcription failed on long audio (${errors[0]}). Try a shorter take or check STT provider keys.`
+      );
+    }
+    return "";
   }
 
   private notifyChat(channel: string, data: unknown): void {

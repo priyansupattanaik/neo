@@ -20,7 +20,6 @@ import {
 } from "../tools";
 import { logCrewAgent } from "../crew";
 import { neoConfig } from "../../config/neo-config";
-import { getAgencyManager } from "./manager";
 
 export { planStepsToTools } from "../tools";
 
@@ -82,13 +81,7 @@ function specialistForTool(tool: string): string {
 }
 
 function focusSpecialist(tool: string): string {
-  const id = specialistForTool(tool);
-  try {
-    getAgencyManager().activate(id);
-  } catch {
-    /* ignore */
-  }
-  return id;
+  return specialistForTool(tool);
 }
 
 /**
@@ -102,12 +95,6 @@ export async function runAgencyAgent(
   const autoClick = opts.autoClick !== false;
   const ctx = createAgentContext(autoClick);
   const logs: AgencyStepLog[] = [];
-
-  try {
-    getAgencyManager().activate("agency-orchestrator");
-  } catch {
-    /* ignore */
-  }
 
   const heuristic = planTaskHeuristic(goal);
   let queue: ToolCall[] = planStepsToTools(heuristic.steps);
@@ -176,7 +163,9 @@ export async function runAgencyAgent(
         note: "loop prevented",
         agentId,
       });
-      break;
+      // Drop only this repeated action; keep later planned steps when present
+      if (queue.length === 0) break;
+      continue;
     }
 
     opts.onStep?.({
@@ -202,22 +191,43 @@ export async function runAgencyAgent(
       });
       observation = await observeQuick();
     }
-    const currentStateHash = observationStateHash(observation);
-    unchangedStateCount =
-      currentStateHash === previousStateHash ? unchangedStateCount + 1 : 0;
-    previousStateHash = currentStateHash;
 
-    const verified = verifyToolPostcondition(call, result, observation, goal);
-    const note = verified ? "ok" : "verify soft-fail";
-    if (!result.ok || !verified) {
-      failedActionCounts.set(callKey, (failedActionCounts.get(callKey) || 0) + 1);
+    // Passive tools (wait/observe/focus) often leave the UIA hash unchanged after
+    // open. Counting them as "stuck" aborted multi-step plans after one action.
+    const passive =
+      call.tool === "wait" ||
+      call.tool === "observe" ||
+      call.tool === "done" ||
+      call.tool === "focus_window";
+    if (!passive) {
+      const currentStateHash = observationStateHash(observation);
+      unchangedStateCount =
+        previousStateHash !== "" && currentStateHash === previousStateHash
+          ? unchangedStateCount + 1
+          : 0;
+      previousStateHash = currentStateHash;
     }
 
+    const verified = verifyToolPostcondition(call, result, observation, goal);
+    // Soft-fail: tool succeeded but postcondition is loose (common right after open)
+    const softFail = result.ok && !verified;
+    const hardFail = !result.ok;
+    const note = verified ? "ok" : softFail ? "verify soft-fail" : "failed";
+    if (hardFail || (!softFail && !verified)) {
+      failedActionCounts.set(callKey, (failedActionCounts.get(callKey) || 0) + 1);
+    }
+    // Soft postcondition misses should not burn the two-attempt budget
+    if (softFail) {
+      /* keep planned queue moving */
+    }
+
+    // Never drop remaining planned tools just because focus/open left UI hash stable.
+    // Only stop on frozen UI when there is nothing left to run (replan path).
     if (
       unchangedStateCount >= 2 &&
-      call.tool !== "wait" &&
-      call.tool !== "observe" &&
-      result.data?.dryRun !== true
+      !passive &&
+      result.data?.dryRun !== true &&
+      queue.length === 0
     ) {
       logs.push({
         index: i,
@@ -231,7 +241,11 @@ export async function runAgencyAgent(
       break;
     }
 
-    if ((!result.ok || !verified) && call.tool !== "done" && call.tool !== "observe") {
+    if (
+      hardFail &&
+      call.tool !== "done" &&
+      call.tool !== "observe"
+    ) {
       const recovery = buildRecovery(call, result, observation, goal);
       if (recovery.length) {
         opts.onStep?.({
@@ -285,16 +299,20 @@ export async function runAgencyAgent(
           if (next) {
             queue.unshift(next);
             stuckCount = 0;
-          } else break;
+          } else if (queue.length === 0) {
+            break;
+          } else {
+            stuckCount = 0; // keep executing remaining planned steps
+          }
         }
         continue;
       }
       stuckCount += 1;
-    } else if (result.ok && verified) {
+    } else if (result.ok) {
       stuckCount = 0;
     }
 
-    logs.push({ index: i, call, result, observation, verified, note, agentId });
+    logs.push({ index: i, call, result, observation, verified: verified || softFail, note, agentId });
 
     if (call.tool === "done" || result.data?.done) break;
 
@@ -318,7 +336,10 @@ export async function runAgencyAgent(
       if (next) {
         queue.unshift(next);
         stuckCount = 0;
-      } else break;
+      } else {
+        // Planned steps remain — do not abort the whole multi-step run
+        stuckCount = 0;
+      }
     }
   }
 
@@ -361,10 +382,17 @@ export function actionKey(call: ToolCall): string {
 }
 
 export function agencyOverallOk(logs: AgencyStepLog[]): boolean {
-  return (
-    logs.some((log) => log.result.ok && log.verified) &&
-    !logs.some((log) => !log.result.ok || !log.verified)
+  const actionable = logs.filter(
+    (log) =>
+      log.call.tool !== "wait" &&
+      log.call.tool !== "observe" &&
+      log.call.tool !== "done"
   );
+  if (!actionable.length) return logs.some((log) => log.result.ok);
+  // Soft verify notes are acceptable; only hard tool failures fail the run
+  const hardFails = actionable.filter((log) => !log.result.ok);
+  const anyOk = actionable.some((log) => log.result.ok);
+  return anyOk && hardFails.length === 0;
 }
 
 export function verifyToolPostcondition(
@@ -609,11 +637,6 @@ async function maybeLlmNext(
   queue: ToolCall[]
 ): Promise<ToolCall | null> {
   if (!opts.planNext) return null;
-  try {
-    getAgencyManager().activate("agency-orchestrator");
-  } catch {
-    /* ignore */
-  }
   const next = await opts.planNext({
     goal,
     history: logs,

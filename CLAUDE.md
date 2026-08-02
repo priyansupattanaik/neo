@@ -14,43 +14,21 @@ Notes for agents working in this repo. Prefer **`src/` + AGENTS.md** over older 
 
 **Neo** is an Electron + TypeScript AI screen companion for Windows: voice or text → screen / UIA → point or multi-step OS actions → TTS.
 
-## Architecture
+## Architecture (stripped)
 
 ```
-src/
-├── main/                  # Electron main (Node)
-│   ├── index.ts           # Windows, IPC, bootstrap
-│   ├── companion.ts       # Orchestrator (intent → ReAct | UIA/vision → act → speak)
-│   ├── screenshot.ts      # desktopCapturer + crops
-│   ├── pointer.ts         # Cursor flight + overlay IPC
-│   ├── uia.ts / ocr.ts    # Accessibility + OCR
-│   ├── audio.ts / hotkey.ts / tray.ts / settings.ts
-│   └── circle-explain.ts  # CapsLock-hold region explain
-├── agents/
-│   ├── intent.ts          # Free intent router
-│   ├── planner.ts         # Heuristic PlanStep[]
-│   ├── tools.ts           # Single OS tool implementation
-│   ├── react.ts           # ReAct loop (default multi-step path)
-│   ├── executor.ts        # Linear fallback (NEO_REACT=false) → tools
-│   └── catalog.ts         # Env-driven apps/sites
-├── services/
-│   ├── nvidia-nim.ts      # Vision + planReactNext (NVIDIA NIM / Groq backends)
-│   ├── transcription/     # AssemblyAI / OpenAI / Groq / whisper-local
-│   └── tts/               # Cartesia only (cartesia.ts + interface + text-cleanup)
-├── config/neo-config.ts
-├── preload/
-└── renderer/              # chat, overlay, companion-cursor, settings
+voice/text → companion.ts
+  → multi-step? agency/runtime + tools
+  → else UIA → optional vision → act
+  → Cartesia speak
 ```
 
-### End-to-end query flow
+- `src/main/companion.ts` — only orchestrator  
+- `src/agents/{intent,planner,tools,agency/runtime}.ts` — desktop actions  
+- `src/services/tts/` — Cartesia only  
+- `src/main/region-explain.ts` — circle  
 
-1. Chat `chat:query` or PTT → PCM → transcription → `CompanionManager.processQuery`
-2. **Intent** (free) + heuristic plan preview
-3. If multi-step / open-heavy → **Agency** (`runAgencyAgent`) using tools only when possible (no vision)
-4. Else **UIA scan**; strong match → act without screenshot/LLM
-5. Else capture screens → vision describe or grounded JSON (element_id preferred)
-6. Act via UIA Invoke / mouse; optional free-VL refine only if `NEO_UIA_ONLY_ACTIONS` is false
-7. TTS (Cartesia) async; text returns to chat immediately
+No consult agent tree. No linear executor. No multi-TTS.
 
 ### Coordinate spaces (pointing)
 

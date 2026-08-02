@@ -1066,6 +1066,10 @@
     let levelAudioCtx = null;
     let recordStartedAt = 0;
     let peakRms = 0;
+    /** Long voice: auto-stop before browsers / STT choke (5 min default). */
+    let maxRecordTimer = null;
+    let recordTickTimer = null;
+    const MAX_RECORD_MS = 5 * 60 * 1000;
 
     function stopLevelMeter() {
       if (levelRaf) {
@@ -1331,13 +1335,30 @@
           }, 800);
         };
 
-        mediaRecorder.start(200);
+        // Smaller timeslices keep long recordings stable (large single blobs can fail decode)
+        mediaRecorder.start(250);
         isRecording = true;
         recordStartedAt = Date.now();
         startLevelMeter(stream);
         micBtn.className = 'mic-btn recording';
         micBtn.title = 'Recording — click or hotkey again to stop';
-        showStatus('Listening… speak now, then click mic / hotkey to stop', 'recording');
+        showStatus('Listening… speak fully, then click mic / hotkey to stop (long voice OK)', 'recording');
+
+        if (maxRecordTimer) clearTimeout(maxRecordTimer);
+        if (recordTickTimer) clearInterval(recordTickTimer);
+        maxRecordTimer = setTimeout(() => {
+          if (isRecording) {
+            showStatus('Max length reached — processing your full recording…', 'thinking');
+            stopRecording();
+          }
+        }, MAX_RECORD_MS);
+        recordTickTimer = setInterval(() => {
+          if (!isRecording) return;
+          const sec = Math.round((Date.now() - recordStartedAt) / 1000);
+          if (sec >= 5) {
+            showStatus('Listening… ' + sec + 's — click mic when finished', 'recording');
+          }
+        }, 1000);
 
         if (window.neo.ackRecording) {
           window.neo.ackRecording(true);
@@ -1360,7 +1381,10 @@
     }
 
     function stopRecording() {
+      if (maxRecordTimer) { clearTimeout(maxRecordTimer); maxRecordTimer = null; }
+      if (recordTickTimer) { clearInterval(recordTickTimer); recordTickTimer = null; }
       if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+        try { mediaRecorder.requestData(); } catch (_) {}
         try { mediaRecorder.stop(); } catch (_) {}
       }
       isRecording = false;

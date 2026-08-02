@@ -47,6 +47,22 @@ const samples = [
     q: "open chrome and search for cats",
     multi: true,
   },
+  {
+    q: "open notepad and type hello",
+    multi: true,
+    expectTools: ["open_app", "type_text"],
+  },
+  {
+    q: "Open Notepad and type hello world then press enter",
+    multi: true,
+    expectTools: ["open_app", "type_text"],
+  },
+  {
+    q: "open calculator and click 5 and click + and click 3",
+    multi: true,
+    expectTools: ["open_app", "click_uia"],
+    minTools: 4,
+  },
 ];
 
 console.log("buildId=", neoConfig().buildId);
@@ -87,7 +103,44 @@ for (const s of samples) {
       "multi-step detected"
     );
   }
+  if (s.minTools) {
+    assert(tools.length >= s.minTools, `expects at least ${s.minTools} tools (got ${tools.length})`);
+  }
 }
+
+// Runtime invariants: soft-verify / unchanged-state must not define overall failure alone
+const runtimeSrc = fs.readFileSync(path.join(root, "src/agents/agency/runtime.ts"), "utf8");
+assert(
+  runtimeSrc.includes("Never drop remaining planned tools") ||
+    runtimeSrc.includes("queue.length === 0"),
+  "agency runtime preserves remaining planned steps on unchanged UI"
+);
+assert(
+  runtimeSrc.includes("softFail") || runtimeSrc.includes("verify soft-fail"),
+  "agency runtime distinguishes soft verify fails"
+);
+
+// Teach/learn must not go through find/UIA; VS Code lesson is local
+const { classifyIntent } = require(path.join(root, "dist/agents/intent.js"));
+const {
+  isTeachRequest,
+  extractTeachTopic,
+  buildLocalLesson,
+} = require(path.join(root, "dist/agents/teach.js"));
+const { resolveApp } = require(path.join(root, "dist/agents/catalog.js"));
+for (const q of [
+  "make me learn vs code how it is used",
+  "teach me how to use visual studio code",
+  "how do i use vs code",
+  "show me how vscode works",
+]) {
+  assert(isTeachRequest(q), `teach detect: ${q}`);
+  assert(classifyIntent(q).intent === "chat", `teach intent chat: ${q}`);
+  assert(classifyIntent(q).reason.includes("teach") || classifyIntent(q).reason.includes("learn") || classifyIntent(q).reason.includes("show-me"), `teach reason: ${q}`);
+}
+assert(extractTeachTopic("teach me VS Code") === "vscode", "vscode topic");
+assert(/Command Palette|Ctrl\+Shift\+P/i.test(buildLocalLesson("vscode") || ""), "vscode lesson content");
+assert(!!resolveApp("vscode") || !!resolveApp("vs code") || !!resolveApp("code"), "vscode in app catalog");
 
 const fixture = fs.mkdtempSync(path.join(os.tmpdir(), "neo-folder-resolution-"));
 try {

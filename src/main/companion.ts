@@ -32,15 +32,23 @@ import {
   planTaskHeuristic,
 } from "../agents/planner";
 import {
+  buildLocalLesson,
+  extractTeachTopic,
+  isTeachRequest,
+  teachAppId,
+  teachWantsOpenApp,
+} from "../agents/teach";
+import {
   formatAgencyAnswer,
   runAgencyAgent,
 } from "../agents/agency/runtime";
 import type { ToolCall, ToolName } from "../agents/tools";
+import { createAgentContext, executeTool } from "../agents/tools";
 import {
   closeActiveWindow,
   displayLocalToAbsolute,
 } from "./input-control";
-import { clickAt, flyPointerTo } from "./pointer";
+import { clickAt, flyPointerTo, flyToUiaCenter } from "./pointer";
 import {
   applyDisplaySpaceHeuristics,
   applyImageSpaceHeuristics,
@@ -64,10 +72,7 @@ import {
   getAgencyManager,
   type AgencyAgentSummary,
 } from "../agents/agency";
-// Accurate path: UIA/OCR identify real controls; InvokePattern clicks them.
-// Multi-step: ReAct (default) or linear executor when NEO_REACT=false — no vision.
-// Anti-hallucination: free VL pixel clicks only when NEO_UIA_ONLY_ACTIONS=false
-// and confidence thresholds pass (default allows VL as fallback, prefers UIA).
+// Pipeline: intent → multi-step tools | UIA → vision → act → Cartesia speak.
 
 interface ConversationEntry {
   role: "user" | "assistant";
@@ -78,22 +83,7 @@ function cfg() {
   return neoConfig();
 }
 
-/**
- * Multi-agent orchestrator (CrewAI-style, pure TypeScript — no Python dependency).
- *
- * Agents:
- *   Intent  — free local classifier (describe / find / click / task / chat)
- *   Plan    — multi-step heuristic planner (open → search → play)
- *   Perceive — vision grounding (only when single-step UI help needs it)
- *   Act     — UIA/mouse + multi-step executor
- *   Speak   — TTS
- *
- * Latency rules:
- *   - Multi-step tasks: no screenshot/LLM — plan + OS actions only
- *   - Strong UIA match on find/click: skip screenshot/LLM
- *   - describe/chat: skip refine/verify
- *   - Hide Neo UI before capture
- */
+/** Single orchestrator: voice/text → tools or UIA/vision → Cartesia. */
 export class CompanionManager {
   private settings: SettingsStore;
   private screenCapture: ScreenCapture;
@@ -231,7 +221,7 @@ export class CompanionManager {
       else if (agencyCmd.type === "status") answer = mgr.formatStatus();
       else if (agencyCmd.type === "deactivate") {
         mgr.deactivate();
-        answer = "Consult agent cleared. Desktop runtime crew is still on.";
+        answer = "Okay — back to the normal Neo pipeline.";
       } else {
         const result = mgr.activate(agencyCmd.query);
         answer = result.ok && result.agent
@@ -242,7 +232,77 @@ export class CompanionManager {
       return (await this.finishWithSpeech(answer)).answer;
     }
 
-    // Executor path (multi-step / open / type) skips vision — no API key required.
+    // Teach/learn (e.g. VS Code) — never route to find/UIA; works offline
+    if (isTeachRequest(trimmed)) {
+      this.broadcastStage("thinking", "Preparing a lesson…");
+      const topic = extractTeachTopic(trimmed);
+      const appId = teachAppId(topic);
+      let openNote = "";
+      if (appId && (teachWantsOpenApp(trimmed) || /\bvs\s*code|vscode|visual\s*studio\s*code\b/i.test(trimmed))) {
+        // Hands-on: open the app, then teach (open alone used to web-search "vscode")
+        try {
+          this.broadcastStage("acting", `Opening ${appId} for the lesson…`);
+          const ctx = createAgentContext(true);
+          const opened = await executeTool(
+            { tool: "open_app", label: `Open ${appId}`, args: { app: appId } },
+            ctx
+          );
+          if (opened.ok) {
+            await sleep(700);
+            await executeTool(
+              {
+                tool: "focus_window",
+                label: `Focus ${appId}`,
+                args: { process: appId === "vscode" ? "code" : appId, titleHints: [appId, "visual studio code", "code"] },
+              },
+              ctx
+            ).catch(() => null);
+            openNote = `I opened ${appId === "vscode" ? "VS Code" : appId} for you.\n\n`;
+          } else {
+            openNote = `I couldn't open ${appId} automatically (${opened.detail}). Install it or open it yourself — the lesson still applies.\n\n`;
+          }
+        } catch (error) {
+          openNote = `I couldn't launch the app automatically — open it yourself if you can. (${error instanceof Error ? error.message : error})\n\n`;
+        }
+      }
+
+      let lesson = buildLocalLesson(topic);
+      if (!lesson && this.canUseCloud()) {
+        try {
+          lesson = await this.getAI().textChat({
+            system:
+              NEO_COMPANION_PERSONA +
+              "\nYou are teaching the user how to use desktop software. Clear numbered steps, practical shortcuts, no JSON. Keep under 450 words.",
+            user: trimmed,
+            history: this.conversationHistory.slice(-8),
+            memoryContext: memoryRecall,
+            maxTokens: 900,
+          });
+        } catch (error) {
+          logCrewAgent(
+            "Speak",
+            `teach cloud failed: ${error instanceof Error ? error.message : error}`
+          );
+        }
+      }
+      if (!lesson) {
+        lesson =
+          buildLocalLesson("general") ||
+          "I can teach VS Code, File Explorer, Notepad, and more. Try: “teach me VS Code” or “how do I use File Explorer”.";
+      }
+
+      const answer = (openNote + lesson).trim();
+      await this.rememberTurn(trimmed, answer);
+      // Full lesson in chat; speak a longer spoken summary (not 420-char truncated)
+      return (
+        await this.finishWithSpeech(answer, {
+          speechMaxChars: 1100,
+          skipPolish: true,
+        })
+      ).answer;
+    }
+
+    // Multi-step / open / type: tools only (no vision). Else UIA → vision → act → speak.
     const intentResult = classifyIntent(trimmed);
     const screenReasoning = isScreenReasoningRequest(trimmed);
     const planPreview = planTaskHeuristic(trimmed);
@@ -258,51 +318,19 @@ export class CompanionManager {
       isMultiStepCommand(trimmed) ||
       planPreview.multi;
 
-    // Text conversation (no screen capture): consult persona OR Neo chat with memory
+    // Chat without screen capture
     if (
       !useExecutor &&
       intentResult.intent === "chat" &&
       !screenReasoning
     ) {
-      const consult = getAgencyManager().getActive();
-      if (consult?.mode === "consult" && consult.systemPrompt) {
-        if (!this.canUseCloud()) {
-          const answer =
-            `${consult.name} needs a cloud chat key (NVIDIA/GROQ in .env). Desktop open/click/type still work.`;
-          await this.rememberTurn(trimmed, answer);
-          return (await this.finishWithSpeech(answer)).answer;
-        }
-        this.broadcastStage("thinking", `${consult.name}…`);
-        try {
-          const answer = await this.getAI().textChat({
-            system: `${consult.systemPrompt}\n\n${NEO_COMPANION_PERSONA}`,
-            user: trimmed,
-            history: this.conversationHistory.slice(-10),
-            memoryContext: memoryRecall,
-          });
-          const safe =
-            this.polishAnswer(answer) ||
-            `${consult.name} didn't have more to add — try a sharper question.`;
-          await this.rememberTurn(trimmed, safe);
-          return (await this.finishWithSpeech(safe)).answer;
-        } catch (error) {
-          const msg = error instanceof Error ? error.message : String(error);
-          const answer = `That consult step failed (${msg.slice(0, 80)}). I can still open, click, or type for you.`;
-          await this.rememberTurn(trimmed, answer);
-          return (await this.finishWithSpeech(answer)).answer;
-        }
-      }
-
-      // Pure Neo chat — human voice + memory, no unnecessary screenshot
       if (this.canUseCloud()) {
         this.broadcastStage("thinking", stageLabel("intent", "chat"));
         try {
           const answer = await this.getAI().textChat({
             system:
               NEO_COMPANION_PERSONA +
-              "\nYou are chatting without a fresh screenshot unless they ask about the screen. " +
-              "If they ask what's on screen, say you'll look — they can also circle a region. " +
-              "Keep answers short and human. Use MEMORY only when it helps.",
+              "\nNo screenshot this turn. Keep answers short. Use MEMORY only when it helps.",
             user: trimmed,
             history: this.conversationHistory.slice(-12),
             memoryContext: memoryRecall,
@@ -318,7 +346,6 @@ export class CompanionManager {
             "Speak",
             `chat path failed: ${error instanceof Error ? error.message : error}`
           );
-          // Fall through to vision path only if they might mean the screen
         }
       } else {
         const answer =
@@ -780,7 +807,7 @@ export class CompanionManager {
           answer += " (dry-run: target highlighted; no input sent)";
         } else if (shouldClick && uiaHit.source === "uia") {
           try {
-            await flyPointerTo(uiaHit.cx, uiaHit.cy, {
+            await flyToUiaCenter(uiaHit, {
               label: uiaHit.name,
               click: false,
             });
@@ -794,7 +821,7 @@ export class CompanionManager {
           } else {
             logCrewAgent("Act", `UIA invoke failed, mouse click fallback`);
             try {
-              await clickAt(uiaHit.cx, uiaHit.cy, uiaHit.name);
+              await flyToUiaCenter(uiaHit, { label: uiaHit.name, click: true });
               answer += " (clicked with mouse)";
             } catch (err) {
               answer += " I found the control but couldn't activate it.";
@@ -806,13 +833,13 @@ export class CompanionManager {
           }
         } else {
           try {
-            await flyPointerTo(uiaHit.cx, uiaHit.cy, {
+            await flyToUiaCenter(uiaHit, {
               label: uiaHit.name,
               click: shouldClick,
             });
             logCrewAgent(
               "Act",
-              `Neo pointer DIP(${uiaHit.cx},${uiaHit.cy}) click=${shouldClick} — ${why}`
+              `Neo pointer phys(${uiaHit.physCx},${uiaHit.physCy}) DIP(${uiaHit.cx},${uiaHit.cy}) click=${shouldClick} — ${why}`
             );
             if (shouldClick) answer += " (clicked)";
             else answer += " (pointing here)";
@@ -968,13 +995,15 @@ export class CompanionManager {
    * Returns whether TTS is running so the finally-block doesn't clobber "speaking".
    */
   private async finishWithSpeech(
-    answer: string
+    answer: string,
+    opts?: { speechMaxChars?: number; skipPolish?: boolean }
   ): Promise<{ answer: string; speaking: boolean }> {
-    const polished = this.polishAnswer(answer);
+    const polished = opts?.skipPolish ? answer.trim() : this.polishAnswer(answer);
     return speakAnswer(polished, {
       ttsEnabled: this.settings.get("ttsEnabled"),
       settings: this.settings,
       broadcastStage: (stage, label) => this.broadcastStage(stage, label),
+      speechMaxChars: opts?.speechMaxChars,
     });
   }
 

@@ -18,12 +18,14 @@ export async function finishWithSpeech(
     ttsEnabled: boolean;
     settings: SettingsStore;
     broadcastStage: SpeechBroadcast;
+    /** Spoken cap (lessons need more than short status replies). */
+    speechMaxChars?: number;
   }
 ): Promise<{ answer: string; speaking: boolean }> {
   if (opts.ttsEnabled && answer) {
     // Overlay/chat show green “Neo · Answering…” indicator for the whole speak path
     opts.broadcastStage("speaking", "Neo · Answering…");
-    const speakText = cleanSpeechText(answer, 420);
+    const speakText = cleanSpeechText(answer, opts.speechMaxChars ?? 420);
     void (async () => {
       try {
         const tts = createTTSProvider(opts.settings);

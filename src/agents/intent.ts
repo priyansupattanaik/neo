@@ -4,13 +4,14 @@
  */
 
 import { isMultiStepCommand, isScreenReasoningRequest } from "./planner";
+import { isTeachRequest } from "./teach";
 
 export type AgentIntent =
   | "describe" // what's on my screen
   | "find" // where is X / show me
   | "click" // click / close / press
   | "task" // multi-step workflow (open → navigate → type → play)
-  | "chat"; // general
+  | "chat"; // general (includes teach/learn lessons)
 
 export interface IntentResult {
   intent: AgentIntent;
@@ -26,8 +27,9 @@ const DESCRIBE =
 const CLICK =
   /\b(click|close|press|tap|hit|select|submit|dismiss|minimize|maximize|double[- ]?click|right[- ]?click|drag)\b/i;
 
+// "how do i use X" is teach, not spatial find — keep how-do-i out of FIND
 const FIND =
-  /\b(where|show\s+me|find|point|locate|highlight|which|how\s+do\s+i|go\s+to|take\s+me\s+to)\b/i;
+  /\b(where|show\s+me|find|point|locate|highlight|which|go\s+to|take\s+me\s+to)\b/i;
 
 const TASK_VERB =
   /\b(open|launch|start|search|play|type|navigate|browse)\b/i;
@@ -39,6 +41,15 @@ export function classifyIntent(transcript: string): IntentResult {
   const t = (transcript || "").trim();
   if (!t) {
     return { intent: "chat", wantsClick: false, reason: "empty" };
+  }
+
+  // Teach/learn before find ("how do I use VS Code" is not a UIA locate)
+  if (isTeachRequest(t)) {
+    return {
+      intent: "chat",
+      wantsClick: false,
+      reason: "teach/learn lesson",
+    };
   }
 
   if (DESCRIBE.test(t) && !CLICK.test(t) && !FIND.test(t) && !TASK_VERB.test(t)) {
@@ -57,8 +68,8 @@ export function classifyIntent(transcript: string): IntentResult {
     };
   }
 
-  // Multi-step / compound desktop workflows — before single-verb open/click
-  if (isMultiStepCommand(t)) {
+  // Multi-step desktop workflows — but not "open X and teach me" (teach owns that)
+  if (isMultiStepCommand(t) && !/\b(teach|learn|tutorial)\b/i.test(t)) {
     return {
       intent: "task",
       wantsClick: true,
@@ -75,8 +86,8 @@ export function classifyIntent(transcript: string): IntentResult {
     };
   }
 
-  // Single open / play / search often needs act path (not multi — already handled)
-  if (/\b(open|launch|start|play)\b/i.test(t)) {
+  // Single open / play / search — skip when the real goal is a lesson
+  if (/\b(open|launch|start|play)\b/i.test(t) && !isTeachRequest(t)) {
     return {
       intent: "task",
       wantsClick: true,
@@ -91,6 +102,10 @@ export function classifyIntent(transcript: string): IntentResult {
         wantsClick: false,
         reason: "describe-screen",
       };
+    }
+    // "show me how …" is teach; "show me the Save button" is find
+    if (/\bshow\s+me\s+how\b/i.test(t)) {
+      return { intent: "chat", wantsClick: false, reason: "teach/show-me-how" };
     }
     return {
       intent: "find",

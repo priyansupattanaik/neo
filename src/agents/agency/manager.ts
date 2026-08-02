@@ -103,70 +103,49 @@ export class AgencyManager {
 
   formatList(): string {
     const items = this.list();
-    const runtime = items.filter((a) => a.mode === "runtime");
-    const consult = items.filter((a) => a.mode === "consult");
-    const lines: string[] = [
-      "Neo Agency roster",
-      "",
-      "Runtime (desktop — always available, executes OS actions):",
-      ...runtime.map(
-        (a) =>
-          `  • ${a.name} — ${a.specialty}${a.active ? "  [focus]" : ""}`
+    return [
+      "Neo pipeline (one stack):",
+      ...items.map(
+        (a) => `  • ${a.name} — ${a.specialty}${a.active ? "  [focus]" : ""}`
       ),
       "",
-      "Consult (advice only — from agency-agents personas; no OS control):",
-      ...consult.map(
-        (a) =>
-          `  • ${a.name} — ${a.specialty}${a.active ? "  [active]" : ""}`
-      ),
-      "",
-      "Commands: list agents · activate <name> · deactivate agent · agent status",
-      "Desktop clicks/opens always use Neo runtime, never a consult persona.",
-    ];
-    return lines.join("\n");
+      "Just say what to do (open / click / type / describe / circle).",
+      "Commands: list agents · agent status",
+    ].join("\n");
   }
 
   formatHelp(): string {
     return [
-      "Agency management (msitarzewski/agency-agents personas + Neo runtime)",
+      "Neo is a single desktop companion — not a multi-agent IDE.",
       "",
-      "• list agents — show runtime crew + consult specialists",
-      "• activate <name> — focus a consult persona for chat advice",
-      "• deactivate agent — clear consult focus",
-      "• agent status — who is active",
+      "• list agents — show pipeline stages",
+      "• agent status — current focus (optional)",
       "",
-      "Important: Agency personas do not control Windows. Only Neo runtime",
-      "(Intent / Plan / ReAct / Act / Speak) can open apps, click, or type.",
-      "Consult agents answer design/voice/architecture questions only.",
+      "Desktop work: open apps, click UI, type, multi-step tasks, circle-explain.",
+      "Voice: Cartesia TTS · vision: UIA first, then screenshot when needed.",
     ].join("\n");
   }
 
   formatActivate(agent: AgencyAgent): string {
     if (agent.mode === "runtime") {
       return [
-        `Focused runtime stage: ${agent.name}.`,
+        `Stage: ${agent.name}.`,
         agent.specialty,
-        "This stage already runs automatically when you give desktop commands.",
-        "Capabilities:",
-        ...agent.capabilities.map((c) => `  • ${c}`),
-        "Constraints:",
-        ...agent.constraints.map((c) => `  • ${c}`),
+        "Runs automatically on desktop commands — no need to activate.",
       ].join("\n");
     }
     return [
-      `Activated consult agent: ${agent.name} (${agent.division}).`,
+      `Selected: ${agent.name}.`,
       agent.specialty,
-      "Mode: advice only — will not click or open apps.",
+      "Note: Neo no longer uses separate consult personas for chat.",
       "Say “deactivate agent” to clear. Desktop tasks still use Neo runtime.",
     ].join("\n");
   }
 
   formatStatus(): string {
     const a = this.getActive();
-    if (!a) {
-      return "No consult agent active. Desktop runtime crew is always on. Say “list agents” or “activate <name>”.";
-    }
-    return `Active: ${a.name} [${a.mode}] — ${a.specialty}`;
+    if (!a) return "Neo pipeline is on. Say what to open, click, or type.";
+    return `Focus: ${a.name} — ${a.specialty}`;
   }
 }
 

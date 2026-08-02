@@ -13,7 +13,8 @@ assert.equal(loopStopReason(0, 2), 'unchanged-state-limit');
 assert.equal(loopStopReason(1, 1), null);
 const baseLog = { index: 1, call: { tool: 'open_app', label: 'open' }, result: { ok: true, detail: 'spawned' }, verified: true };
 assert.equal(reactOverallOk([baseLog]), true);
-assert.equal(reactOverallOk([{ ...baseLog, verified: false }]), false);
+// Soft postcondition miss (tool ok, verified false) must not kill multi-step overall
+assert.equal(reactOverallOk([{ ...baseLog, verified: false, note: 'verify soft-fail' }]), true);
 assert.equal(reactOverallOk([baseLog, { ...baseLog, index: 2, result: { ok: false, detail: 'failed' }, verified: false }]), false);
 const notepad = { elementCount: 99, windowTitles: ['Notepad'], topNames: ['Document'], foreground: { hwnd: '0x10', processName: 'notepad', title: 'Untitled - Notepad', visible: true }, cursor: { x: 50, y: 60 }, ms: 1 };
 assert.equal(verifyToolPostcondition({ tool: 'open_path', label: 'path', args: { path: 'D:\\Missing' } }, { ok: true, detail: 'spawned' }, { ...notepad, foreground: undefined }, ''), false, 'element count cannot verify open_path');

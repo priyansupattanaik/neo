@@ -255,33 +255,10 @@ function splitIntoClauses(raw: string): string[] {
     .map((s) => s.trim())
     .filter(Boolean);
 
-  // "open X and search Y" — split on " and " when right side starts with a verb
-  if (parts.length === 1) {
-    const andSplit = raw.split(/\s+and\s+/i);
-    if (andSplit.length >= 2) {
-      const rebuilt: string[] = [andSplit[0].trim()];
-      for (let i = 1; i < andSplit.length; i++) {
-        const piece = andSplit[i].trim();
-        const startsWithVerb =
-          /^(open|launch|start|go to|goto|navigate|move|visit|browse|search|look up|type|write|enter|click|press|tap|select|play|close|find|show|focus)\b/i.test(
-            piece
-          );
-        const folderContinuation =
-          /^(there\s+is|there'?s|a\s+folder|the\s+folder|folder)\b/i.test(piece);
-        // "open notepad and hello" is weak; "open notepad and type hi" is multi
-        if (
-          startsWithVerb ||
-          folderContinuation ||
-          /^(for|to)\s+/i.test(piece)
-        ) {
-          rebuilt.push(piece);
-        } else {
-          rebuilt[rebuilt.length - 1] += " and " + piece;
-        }
-      }
-      if (rebuilt.length > 1) parts = rebuilt.filter(Boolean);
-    }
-  }
+  // Always further-split on " and " when the right side is a new action verb.
+  // Primary "then" splits used to leave "Open Notepad and type hello" as one clause,
+  // which dropped the type step.
+  parts = splitAndVerbClauses(parts);
 
   // Numbered steps: "1. open notepad 2. type hi"
   if (parts.length === 1 && /\b1[\).:]\s+\S+/i.test(raw) && /\b2[\).:]\s+\S+/i.test(raw)) {
@@ -293,6 +270,35 @@ function splitIntoClauses(raw: string): string[] {
   }
 
   return parts.length ? parts : [raw];
+}
+
+/** Split each clause on " and " when the RHS starts with a desktop action verb. */
+function splitAndVerbClauses(parts: string[]): string[] {
+  const out: string[] = [];
+  for (const part of parts) {
+    const andSplit = part.split(/\s+and\s+/i);
+    if (andSplit.length < 2) {
+      out.push(part);
+      continue;
+    }
+    const rebuilt: string[] = [andSplit[0].trim()];
+    for (let i = 1; i < andSplit.length; i++) {
+      const piece = andSplit[i].trim();
+      const startsWithVerb =
+        /^(open|launch|start|go to|goto|navigate|move|visit|browse|search|look up|type|write|enter|click|press|tap|select|play|close|find|show|focus)\b/i.test(
+          piece
+        );
+      const folderContinuation =
+        /^(there\s+is|there'?s|a\s+folder|the\s+folder|folder)\b/i.test(piece);
+      if (startsWithVerb || folderContinuation || /^(for|to)\s+/i.test(piece)) {
+        rebuilt.push(piece);
+      } else {
+        rebuilt[rebuilt.length - 1] += " and " + piece;
+      }
+    }
+    for (const r of rebuilt) if (r.trim()) out.push(r.trim());
+  }
+  return out.length ? out : parts;
 }
 
 interface ClauseContext {
@@ -508,15 +514,24 @@ function clauseToSteps(clause: string, ctx: ClauseContext): ClauseResult {
 
   // --- TYPE / WRITE / ENTER text ---
   if (/^\s*(type|write|enter)\b/i.test(c)) {
-    const text =
+    let text =
       extractAfterVerb(c, /type|write|enter/i) || c.replace(/^\s*\w+\s+/i, "");
+    // "type hello then press enter" / "type hi and hit enter"
+    const wantsSubmit =
+      /\b(submit|send)\b/i.test(c) ||
+      /\b(press|hit|and)\s+enter\b/i.test(c) ||
+      /\benter\s*$/i.test(c);
+    text = text
+      .replace(/\s+(?:and\s+)?(?:then\s+)?(?:press|hit)\s+enter\b.*$/i, "")
+      .replace(/\s+and\s+submit\b.*$/i, "")
+      .trim();
     if (text) {
       steps.push({
         id: 0,
         op: "type",
-        label: `Type “${text}”`,
+        label: wantsSubmit ? `Type “${text}” + Enter` : `Type “${text}”`,
         arg: text,
-        submit: /\b(enter|submit|send)\b/i.test(c),
+        submit: wantsSubmit,
       });
     }
     return { steps, app, site };
@@ -546,6 +561,17 @@ function clauseToSteps(clause: string, ctx: ClauseContext): ClauseResult {
     const target =
       extractAfterVerb(c, /click|press|tap|select|play|hit/i) || c;
     const clean = cleanTarget(target);
+    // "press enter" / "hit enter" is a key, not a UIA name
+    if (/^(enter|return|tab|escape|esc)$/i.test(clean || target.trim())) {
+      const key = /^(return)$/i.test(clean || "") ? "enter" : (clean || target).toLowerCase();
+      steps.push({
+        id: 0,
+        op: "hotkey",
+        label: `Press ${key}`,
+        arg: key === "esc" ? "escape" : key,
+      });
+      return { steps, app, site };
+    }
     steps.push({
       id: 0,
       op: "click",

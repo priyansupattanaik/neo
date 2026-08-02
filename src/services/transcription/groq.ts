@@ -60,7 +60,7 @@ export class GroqWhisperProvider implements TranscriptionProvider {
       form.append("language", "en");
       form.append(
         "prompt",
-        "Neo desktop assistant. Commands about opening apps, searching, clicking UI, folders, drives."
+        "Neo Windows desktop assistant. User may speak long requests: teach me VS Code, open apps, click UI, folders, multi-step tasks. Transcribe fully; do not truncate."
       );
 
       const res = await fetch(

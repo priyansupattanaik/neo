@@ -35,18 +35,16 @@ Bug fix = root cause, not symptom: a report names a symptom. Grep every caller o
 
 Understanding the problem (read it fully and trace the real flow before picking a rung), input validation at trust boundaries, error handling that prevents data loss, security, accessibility, anything explicitly requested. Lazy code without its check is unfinished: non-trivial logic leaves ONE runnable check behind (assert / small script under `scripts/`). Trivial one-liners need no test.
 
-## Neo project map (read before coding)
+## Neo pipeline (stripped)
 
-- Orchestrator: `src/main/companion.ts` (delegates explain/speech/refine)
-- Region explain: `src/main/region-explain.ts` · speech: `src/main/speech.ts` · refine: `src/main/vision-refine.ts`
-- Multi-step: `src/agents/agency/runtime.ts` (Agency; ReAct is compat shim), `planner.ts`, `tools.ts`
-- Agency roster (consult personas + runtime crew): `src/agents/agency/` (curated; not full agency-agents tree)
-- Cursor/pointer: `src/main/pointer.ts`, adaptive buddy in `src/main/index.ts`, `src/renderer/companion-cursor/`
-- Native: `src/main/native-core.ts` (priority queue + PID pipe `neo-wincore-v1-<pid>`)
-- STT/TTS: `src/services/transcription/`, `src/services/tts/` (Cartesia only — `cartesia.ts` + `interface.ts` + `text-cleanup.ts`)
-- Config: `src/config/neo-config.ts`, `.env` (secrets only)
-- Maturity: `npm run verify:maturity` · audit: `docs/audit/NEO_EXECUTIVE_REPORT.md`
-- Architecture notes: `CLAUDE.md` (partially outdated brand names — prefer this file + `src/`)
+```
+voice/text → intent → multi-step tools | UIA → vision → act → Cartesia
+```
 
-Dev: `npx tsc` then `npm run dev` (or `npm run dev` which compiles first).
-Gate: `npm run lint && npm run verify:maturity`.
+- Orchestrator: `src/main/companion.ts`
+- Multi-step: `src/agents/planner.ts` + `tools.ts` + `agency/runtime.ts`
+- Circle: `src/main/region-explain.ts` · speak: `src/main/speech.ts`
+- TTS: Cartesia only (`src/services/tts/`)
+- Config: `src/config/neo-config.ts`, `.env`
+
+Dev: `npx tsc` then `npm run dev`. Gate: `npm run lint && npm run verify:maturity`.

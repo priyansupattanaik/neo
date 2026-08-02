@@ -43,4 +43,22 @@ assert.deepEqual(
   ["AMINO ACID", "STRUCTURE"]
 );
 
+// Planning-leak drafts must never reach the user
+const { isPlanningLeakText, extractSpokenCore } = require("../dist/services/nvidia-nim");
+const leak = [
+  "1. **Formulate the response:**",
+  "* **Identify the main subject:** It's a command",
+  "3. **Draft the response (Neo persona):** * Start directly. \"This is a protein structure diagram showing amino acids.\"",
+].join("\n");
+assert.equal(isPlanningLeakText(leak), true);
+const rescued = humanizeCompanionAnswer(leak);
+assert.ok(rescued, "must rescue spoken core from planning leak");
+assert.ok(!/formulate|draft the response|neo persona|identify the main subject/i.test(rescued));
+assert.match(rescued, /protein|amino|diagram/i);
+assert.equal(isPlanningLeakText(rescued), false);
+assert.match(extractSpokenCore(leak), /protein|amino|diagram/i);
+
+const purePlan = "1. **Formulate the response**\n2. **Draft the response (Neo persona)**";
+assert.equal(humanizeCompanionAnswer(purePlan), "", "pure plan must become empty");
+
 console.log("PASS circle explain output sanitization + Neo persona + humanize");

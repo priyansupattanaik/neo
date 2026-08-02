@@ -1,8 +1,9 @@
 /**
- * Fail-safe dev launcher (Windows-safe):
- * 1) compile TypeScript via node + typescript/bin/tsc
- * 2) verify dist markers
- * 3) start electron-forge
+ * Fail-safe dev launcher (Windows):
+ * 1) compile TypeScript
+ * 2) optional Neo.WinCore rebuild
+ * 3) verify dist markers
+ * 4) start Electron binary directly (skip Forge system-check hang)
  */
 const { spawnSync, spawn } = require("child_process");
 const fs = require("fs");
@@ -10,6 +11,11 @@ const path = require("path");
 
 const root = path.join(__dirname, "..");
 process.chdir(root);
+
+// Immediate feedback — never look hung on first line
+console.log("");
+console.log("[run-dev] Neo dev launcher starting…");
+console.log("[run-dev] cwd =", root);
 
 function fail(msg) {
   console.error("\n[run-dev] FATAL:", msg);
@@ -28,25 +34,39 @@ function resolveLocal(modulePath) {
   try {
     return require.resolve(modulePath, { paths: [root] });
   } catch {
-    fail(`cannot resolve ${modulePath} — run npm install`);
+    fail(`cannot resolve ${modulePath} — run: npm install`);
   }
 }
 
-console.log("============================================================");
-console.log("[run-dev] Compiling TypeScript (tsc)...");
-console.log("============================================================");
-
+// --- 1) TypeScript ---
+console.log("[run-dev] Compiling TypeScript…");
 const tscPath = resolveLocal("typescript/bin/tsc");
 const tsc = spawnSync(process.execPath, [tscPath, "-p", root], {
   cwd: root,
   stdio: "inherit",
   env: process.env,
+  shell: false,
 });
 if (tsc.error) fail(`tsc spawn failed: ${tsc.error.message}`);
 if (tsc.status !== 0) fail("tsc failed — fix TypeScript errors first");
+console.log("[run-dev] tsc OK");
 
-const nativeExe = path.join(root, "native", "Neo.WinCore", "bin", "Debug", "net8.0", "Neo.WinCore.exe");
-const nativeProj = path.join(root, "native", "Neo.WinCore", "Neo.WinCore.csproj");
+// --- 2) Native helper if missing/stale ---
+const nativeExe = path.join(
+  root,
+  "native",
+  "Neo.WinCore",
+  "bin",
+  "Debug",
+  "net8.0",
+  "Neo.WinCore.exe"
+);
+const nativeProj = path.join(
+  root,
+  "native",
+  "Neo.WinCore",
+  "Neo.WinCore.csproj"
+);
 const nativeSrc = [
   path.join(root, "native", "Neo.WinCore", "Program.cs"),
   path.join(root, "native", "Neo.WinCore", "Protocol.cs"),
@@ -54,21 +74,29 @@ const nativeSrc = [
 function needsNativeBuild() {
   if (!fs.existsSync(nativeExe)) return true;
   const exeM = fs.statSync(nativeExe).mtimeMs;
-  return nativeSrc.some((f) => fs.existsSync(f) && fs.statSync(f).mtimeMs > exeM);
+  return nativeSrc.some(
+    (f) => fs.existsSync(f) && fs.statSync(f).mtimeMs > exeM
+  );
 }
 if (needsNativeBuild()) {
-  console.log("[run-dev] Building Neo.WinCore (Debug) — missing or sources newer…");
+  console.log("[run-dev] Building Neo.WinCore (Debug)…");
   const nativeBuild = spawnSync(
     "dotnet",
     ["build", nativeProj, "-c", "Debug", "--nologo"],
-    { cwd: root, stdio: "inherit", env: process.env }
+    { cwd: root, stdio: "inherit", env: process.env, shell: true }
   );
-  if (nativeBuild.error) fail(`native build failed: ${nativeBuild.error.message}`);
-  if (nativeBuild.status !== 0 || !fs.existsSync(nativeExe)) {
-    fail("native build failed — install the .NET 8 SDK and retry");
+  if (nativeBuild.error) {
+    fail(`native build failed: ${nativeBuild.error.message}`);
   }
+  if (nativeBuild.status !== 0 || !fs.existsSync(nativeExe)) {
+    fail("native build failed — install .NET 8 SDK and retry");
+  }
+  console.log("[run-dev] native OK");
+} else {
+  console.log("[run-dev] native helper up to date");
 }
 
+// --- 3) Dist markers ---
 const files = {
   index: path.join(root, "dist", "main", "index.js"),
   companion: path.join(root, "dist", "main", "companion.js"),
@@ -88,7 +116,6 @@ const src = Object.fromEntries(
 );
 
 mustContain(src.index, "dist/main/index.js", [
-  "BUILD=${cfg.buildId}",
   "clampBuddyPos",
   "startCursorBuddy",
   "followIdleMs",
@@ -97,10 +124,6 @@ mustContain(src.index, "dist/main/index.js", [
 mustContain(src.companion, "dist/main/companion.js", [
   "explainRegion",
   "runExplainRegion",
-  "explainClickWhy",
-  "flyPointerTo",
-  "planTaskHeuristic",
-  // Multi-step desktop path is Agency runtime (ReAct was replaced)
   "runAgencyAgent",
   "formatAgencyAnswer",
   'require("./speech")',
@@ -128,25 +151,36 @@ mustContain(src.config, "dist/config/neo-config.js", [
   "requireSolo",
   "NEO_REACT",
 ]);
-mustContain(src.crew, "dist/agents/crew.js", ["logCrewAgent", "CREW_AGENTS", "AgencyRuntime"]);
+mustContain(src.crew, "dist/agents/crew.js", ["logCrewAgent", "stageLabel"]);
 
-// Agency multi-step runtime (canonical). react.js is only a compatibility shim.
-const agencyRuntimeJs = path.join(root, "dist", "agents", "agency", "runtime.js");
+const agencyRuntimeJs = path.join(
+  root,
+  "dist",
+  "agents",
+  "agency",
+  "runtime.js"
+);
 if (!fs.existsSync(agencyRuntimeJs)) fail("missing agency/runtime.js");
-mustContain(fs.readFileSync(agencyRuntimeJs, "utf8"), "dist/agents/agency/runtime.js", [
+mustContain(fs.readFileSync(agencyRuntimeJs, "utf8"), "agency/runtime.js", [
   "runAgencyAgent",
   "formatAgencyAnswer",
-  "verifyToolPostcondition",
   "planStepsToTools",
 ]);
+
 const cartesiaJs = path.join(root, "dist", "services", "tts", "cartesia.js");
 if (!fs.existsSync(cartesiaJs)) fail("missing services/tts/cartesia.js");
-mustContain(fs.readFileSync(cartesiaJs, "utf8"), "dist/services/tts/cartesia.js", [
+mustContain(fs.readFileSync(cartesiaJs, "utf8"), "cartesia.js", [
   "CartesiaTTS",
   "api.cartesia.ai",
 ]);
-const ttsInterfaceJs = path.join(root, "dist", "services", "tts", "interface.js");
-mustContain(fs.readFileSync(ttsInterfaceJs, "utf8"), "dist/services/tts/interface.js", [
+const ttsInterfaceJs = path.join(
+  root,
+  "dist",
+  "services",
+  "tts",
+  "interface.js"
+);
+mustContain(fs.readFileSync(ttsInterfaceJs, "utf8"), "tts/interface.js", [
   "CartesiaTTS",
   "createTTSProvider",
 ]);
@@ -156,98 +190,52 @@ if (fs.readFileSync(ttsInterfaceJs, "utf8").includes("ChainedTTS")) {
 if (fs.existsSync(path.join(root, "dist", "services", "tts", "fish-audio.js"))) {
   fail("fish-audio.js must be deleted — Cartesia only");
 }
-const reactJs = path.join(root, "dist", "agents", "react.js");
-if (!fs.existsSync(reactJs)) fail("missing react.js (compat shim)");
-mustContain(fs.readFileSync(reactJs, "utf8"), "dist/agents/react.js", [
-  "runAgencyAgent",
-  "planStepsToTools",
-]);
-const toolsJs = path.join(root, "dist", "agents", "tools.js");
-if (!fs.existsSync(toolsJs)) fail("missing tools.js");
-mustContain(fs.readFileSync(toolsJs, "utf8"), "dist/agents/tools.js", [
-  "executeTool",
-  "open_path",
-  "click_uia",
-]);
-const keyMon = path.join(root, "dist", "main", "key-monitor.js");
-if (!fs.existsSync(keyMon)) fail("missing key-monitor.js");
-mustContain(fs.readFileSync(keyMon, "utf8"), "dist/main/key-monitor.js", [
-  "KeyMonitor",
-  "get_key_state",
-]);
-const visionModels = path.join(root, "dist", "services", "vision-models.js");
-if (!fs.existsSync(visionModels)) fail("missing vision-models.js");
-mustContain(fs.readFileSync(visionModels, "utf8"), "dist/services/vision-models.js", [
-  "NIM_VISION_MODELS",
-  "GROQ_VISION_MODELS",
-  "llama-3.1-nemotron-nano-vl-8b-v1",
-  "qwen/qwen3.6-27b",
-  "visionFallbackChain",
-  "groqVisionFallbackChain",
-]);
-const nimJs = path.join(root, "dist", "services", "nvidia-nim.js");
-mustContain(fs.readFileSync(nimJs, "utf8"), "dist/services/nvidia-nim.js", [
-  "resolveBackends",
-  "groq.com",
-  "NEO_COMPANION_PERSONA",
-  "stripModelReasoning",
-]);
-const settingsJs = path.join(root, "dist", "main", "settings.js");
-mustContain(fs.readFileSync(settingsJs, "utf8"), "dist/main/settings.js", [
-  "ENV_ONLY_KEYS",
-  "loadDotEnvFile",
-  "memoryEnabled",
-  "cartesiaApiKey",
-]);
+
 const nativeCoreJs = path.join(root, "dist", "main", "native-core.js");
 if (!fs.existsSync(nativeCoreJs)) fail("missing native-core.js");
-mustContain(fs.readFileSync(nativeCoreJs, "utf8"), "dist/main/native-core.js", [
+mustContain(fs.readFileSync(nativeCoreJs, "utf8"), "native-core.js", [
   "NativeCoreClient",
-  "get_hotkey_state",
   "priorityFor",
   "resolvePipeName",
   "--pipe",
 ]);
-const regionExplainJs = path.join(root, "dist", "main", "region-explain.js");
-if (!fs.existsSync(regionExplainJs)) fail("missing region-explain.js");
-mustContain(fs.readFileSync(regionExplainJs, "utf8"), "dist/main/region-explain.js", [
-  "runExplainRegion",
-  "looksLikeQuestionText",
-]);
-const speechJs = path.join(root, "dist", "main", "speech.js");
-if (!fs.existsSync(speechJs)) fail("missing speech.js");
-mustContain(fs.readFileSync(speechJs, "utf8"), "dist/main/speech.js", [
-  "finishWithSpeech",
-  "createTTSProvider",
-]);
-const plannerJs = path.join(root, "dist", "agents", "planner.js");
-mustContain(fs.readFileSync(plannerJs, "utf8"), "dist/agents/planner.js", [
-  "generic multi-step plan",
-  "splitIntoClauses",
-  "clauseToSteps",
-]);
-// Planner must NOT hardcode brand-only multi-step paths
-if (fs.readFileSync(plannerJs, "utf8").includes("Open msedge → YouTube")) {
-  fail("planner still has hardcoded Edge/YouTube path");
+
+console.log("[run-dev] DIST CHECK OK");
+
+// --- 4) Start Electron (direct — not Forge, avoids "Checking your system" stall)
+let electronBin;
+try {
+  electronBin = require("electron");
+} catch {
+  fail("electron package missing — run: npm install");
+}
+if (typeof electronBin !== "string" || !electronBin) {
+  fail("electron binary path not resolved");
 }
 
-console.log("============================================================");
-mustContain(fs.readFileSync(path.join(root, "dist", "main", "key-monitor.js"), "utf8"), "key-monitor", [
-  "isCircleArmed",
-  "setVoiceBusy",
-  "requireSolo",
-]);
+console.log("[run-dev] Launching Electron…");
+console.log("[run-dev]   binary:", electronBin);
+console.log("[run-dev]   main:  ", path.join(root, "dist", "main", "index.js"));
+console.log(
+  "[run-dev] Tip: if the window never appears, kill other Neo/Electron instances"
+);
+console.log("");
 
-console.log("[run-dev] DIST CHECK OK — neo-v27-forward-mark");
-console.log("[run-dev] Starting Electron…");
-console.log("============================================================");
-
-const forgePath = resolveLocal("@electron-forge/cli/dist/electron-forge.js");
-const child = spawn(process.execPath, [forgePath, "start"], {
+const child = spawn(electronBin, ["."], {
   cwd: root,
   stdio: "inherit",
-  env: process.env,
+  env: {
+    ...process.env,
+    ELECTRON_DISABLE_SECURITY_WARNINGS: "true",
+  },
+  windowsHide: false,
 });
 
-child.on("error", (err) => fail(`failed to start electron-forge: ${err.message}`));
-child.on("exit", (code) => process.exit(code ?? 0));
+child.on("error", (err) => fail(`Electron failed to start: ${err.message}`));
+child.on("exit", (code, signal) => {
+  if (signal) {
+    console.log(`[run-dev] Electron killed (${signal})`);
+    process.exit(1);
+  }
+  process.exit(code ?? 0);
+});

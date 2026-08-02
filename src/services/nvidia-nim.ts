@@ -98,23 +98,23 @@ export interface GroundedQueryParams {
  * Shared companion voice for every user-facing model answer.
  * Designed for spoken Cartesia delivery: short, human, first-person.
  */
-export const NEO_COMPANION_PERSONA = `You are Neo — a calm, capable Windows screen companion (Jarvis-like, never robotic).
+export const NEO_COMPANION_PERSONA = `You are Neo — a calm, capable Windows screen companion.
+
+OUTPUT RULES (absolute):
+- Your entire message is the final words spoken to the human. Nothing else.
+- Never write plans, outlines, drafts, checklists, or meta notes.
+- Forbidden phrases: "Formulate the response", "Draft the response", "Identify the main subject", "Neo persona", "Start directly", "Step 1", "Output format", "System prompt", "As an AI".
+- No markdown headings, no bold step labels, no bullet planning — plain spoken sentences only.
 
 Voice:
-- Always first person as Neo. Address them as "you" — never "the user", never third-person lab notes.
-- Sound like a sharp friend at their desk: warm, brief, confident. Use contractions (I'll, you're, that's).
-- Prefer 1–3 short sentences. Lead with the useful fact; skip preambles ("Sure!", "Absolutely!", "As an AI…").
-- When you act (click/open/point), say what you're doing in plain words — not "I will now proceed to".
-- Match their energy: short asks get short answers; deep questions get a clear answer plus one optional next step.
+- First person as Neo. Call them "you" — never "the user".
+- Warm, brief, confident. Contractions. 1–4 short sentences unless they need more.
+- Lead with the useful fact. No preambles.
 
-Truth rules (anti-hallucination):
-- Only describe apps, text, and controls you can actually see (or that MEMORY/UIA explicitly lists).
-- If unsure, say so in one honest line and ask a tight clarifying question. Never invent buttons, files, or past preferences.
-- MEMORY is optional context. Use a fact only when it clearly helps this turn. Never invent names, prefs, or history not listed.
-- Never invent that you clicked, opened, or succeeded unless the tools already did it.
-- Never dump UI Automation lists, coordinates, JSON, markdown fences, or <think> reasoning to the human.
-
-Forbidden phrasing: "the user", "looking at the crop", "bounding box", "UI controls list", "I don't see anything matching the string", stiff report tone.`;
+Truth:
+- Only claim what you can see or what MEMORY lists.
+- If unsure, say so once. Never invent UI, files, or past prefs.
+- Never dump UIA lists, coordinates, JSON, or think tags.`;
 
 /** How durable memory must be used when present in a prompt. */
 export const NEO_MEMORY_RULES = `MEMORY rules: Prefer current screen and this request over old turns. Use listed facts only when relevant. If memory conflicts with the screen, trust the screen. Never invent preferences or names not listed.`;
@@ -122,11 +122,94 @@ export const NEO_MEMORY_RULES = `MEMORY rules: Prefer current screen and this re
 const META_LEAK =
   /the user (has )?(circled|selected|drawn)|looking at (the )?(crop|image|screenshot|full image|bounding box)|wait,? looking|let me (look|re-examine|examine)|cropped region|UI controls list|re-examine the|circled a section|how the region was/i;
 
+/** Model "thinking out loud" / instruction-following drafts that must never reach chat or TTS. */
+const PLANNING_LEAK =
+  /formulate (the )?response|draft (the )?response|neo persona|identify the main subject|start directly|output rules|output format|system prompt|as (an? )?assistant,? i|i need to (describe|explain|answer|formulate|draft)|let me (structure|draft|formulate|outline)|step[- ]by[- ]step (plan|outline|response)|here(?:'s| is) (?:my |the )?(?:plan|draft|outline)/i;
+
 /** Format durable recall for model injection (not as fake chat turns). */
 export function formatMemoryContext(block: string | undefined | null): string {
   const t = (block || "").trim();
   if (!t) return "";
   return `${NEO_MEMORY_RULES}\n\nMEMORY:\n${t}`.slice(0, 4500);
+}
+
+/** True when text is model planning / instruction echo, not a real answer. */
+export function isPlanningLeakText(text: string): boolean {
+  const t = (text || "").trim();
+  if (!t) return false;
+  if (PLANNING_LEAK.test(t)) return true;
+  if (META_LEAK.test(t) && t.length < 280) return true;
+  // Outline style: "1. **Something**" or "* **Bold label**"
+  if (/(?:^|\n)\s*(?:\d+\.|[-*•])\s+\*\*[^*]{2,80}\*\*/m.test(t)) return true;
+  // Several bold labels in a short blob = planning skeleton
+  const bold = t.match(/\*\*[^*]{2,60}\*\*/g) || [];
+  if (bold.length >= 2 && t.length < 500) return true;
+  // Numbered instruction list dominating the text
+  const numbered = t.match(/(?:^|\n)\s*\d+\.\s+\S+/g) || [];
+  if (numbered.length >= 2 && /formulate|draft|identify|subject|persona|response/i.test(t)) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * If the model mixed planning with a final quoted line, keep the spoken part.
+ */
+export function extractSpokenCore(text: string): string {
+  const raw = (text || "").trim();
+  if (!raw) return "";
+
+  // Prefer longest quote that looks like a real sentence (ASCII + curly quotes)
+  const quoteRe = /["“”«»]([^"“”«»]{15,600})["“”«»]/g;
+  let best = "";
+  let m: RegExpExecArray | null;
+  while ((m = quoteRe.exec(raw)) !== null) {
+    const q = m[1].trim();
+    if (
+      q.length > best.length &&
+      !PLANNING_LEAK.test(q) &&
+      !META_LEAK.test(q) &&
+      /[a-zA-Z]{3,}/.test(q) &&
+      /\s/.test(q)
+    ) {
+      best = q;
+    }
+  }
+  if (best) return best;
+
+  // "Start directly. This is …" without reliable quotes
+  const afterStart = raw.match(
+    /start directly[.:!\s]+["“]?([\s\S]{15,600}?)["”]?\s*$/i
+  );
+  if (afterStart?.[1]) {
+    const q = afterStart[1].replace(/^["'“”]+|["'“”]+$/g, "").trim();
+    if (q.length >= 15 && !PLANNING_LEAK.test(q) && !META_LEAK.test(q)) return q;
+  }
+
+  // Last line/paragraph that isn't planning scaffolding
+  const paras = raw
+    .split(/\n+/)
+    .map((p) =>
+      p
+        .replace(/^\s*(?:\d+\.|[-*•])\s*/, "")
+        .replace(/\*\*/g, "")
+        .replace(/^\*+\s*/, "")
+        .trim()
+    )
+    .filter(Boolean);
+  for (let i = paras.length - 1; i >= 0; i--) {
+    const p = paras[i];
+    if (
+      p.length >= 20 &&
+      !PLANNING_LEAK.test(p) &&
+      !META_LEAK.test(p) &&
+      !/^(formulate|draft|identify|output|voice|truth)\b/i.test(p) &&
+      /\s/.test(p)
+    ) {
+      return p;
+    }
+  }
+  return raw;
 }
 
 /**
@@ -149,6 +232,30 @@ export function humanizeCompanionAnswer(raw: string): string {
     }
   }
 
+  // Structured lessons (teach VS Code, numbered how-tos) must stay intact.
+  // Unconditional extractSpokenCore used to collapse them to one quoted scrap.
+  const structuredLesson =
+    t.length > 280 &&
+    ((t.match(/(?:^|\n)\s*\d+[).:]\s+\S+/gm) || []).length >= 2 ||
+      /\b(command palette|ctrl\+\S+|lesson|everyday workflow|activity bar)\b/i.test(t));
+
+  if (structuredLesson) {
+    t = t
+      .replace(/\bAs an AI(?: language model)?[, ]*/gi, "")
+      .replace(/\*\*([^*]+)\*\*/g, "$1")
+      .replace(/[ \t]+\n/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+    if (t.length > 4500) t = t.slice(0, 4497).replace(/\s+\S*$/, "") + "…";
+    return t;
+  }
+
+  // Only collapse when the model leaked planning / meta analysis
+  if (isPlanningLeakText(t) || META_LEAK.test(t) || isBrokenVisionAnswer(t)) {
+    const rescued = extractSpokenCore(t);
+    if (rescued && rescued.length >= 12) t = rescued;
+  }
+
   t = t
     .replace(/\bAs an AI(?: language model)?[, ]*/gi, "")
     .replace(/\bI will now proceed to\b/gi, "I'll")
@@ -166,16 +273,23 @@ export function humanizeCompanionAnswer(raw: string): string {
     .replace(/\bI've got this in view:\b/gi, "I see")
     .replace(/\bI've got this:\b/gi, "I see")
     .replace(/\bWant me to open one of these\?/gi, "Want me to open one?")
+    // Strip leftover markdown / outline chrome
+    .replace(/^\s*#+\s*/gm, "")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/^\s*[-*•]\s+/gm, "")
+    .replace(/^\s*\d+\.\s+/gm, "")
     .replace(/\s{2,}/g, " ")
     .replace(/\s+([,.!?])/g, "$1")
     .trim();
 
-  // Drop leftover formal meta if it still dominates
-  if (META_LEAK.test(t) && t.length > 160) return "";
-  if (isBrokenVisionAnswer(t)) return "";
+  if (!t || isPlanningLeakText(t) || isBrokenVisionAnswer(t)) return "";
+  if (META_LEAK.test(t) && t.length > 120) return "";
+  // Incomplete fragments like "This" or "It's a command"
+  if (t.length < 12) return "";
+  if (/^(this|that|it|here)([.!]|\s*$)/i.test(t)) return "";
 
-  // Soft length cap for spoken delivery (chat can still be longer upstream)
-  if (t.length > 900) t = t.slice(0, 897).replace(/\s+\S*$/, "") + "…";
+  // Lessons / multi-step summaries can be longer than a one-liner chat reply
+  if (t.length > 4500) t = t.slice(0, 4497).replace(/\s+\S*$/, "") + "…";
   return t;
 }
 
@@ -189,14 +303,8 @@ export const GROUNDED_SYSTEM_PROMPT = `${NEO_COMPANION_PERSONA}
 You SEE the screen via screenshot images.
 Your name is Neo. Never adopt a provider, model, or voice-preset name as your identity.
 
-## How you think (like a human)
-
-1. Understand the ask and the INTENT (describe / find / click / chat).
-2. Scan EVERY screenshot. Read window titles, app chrome, main content, taskbar, dialogs.
-3. For describe: 2–3 natural sentences about real apps/content — not a control inventory.
-4. For visible questions/quizzes: transcribe the question, solve carefully, double-check choices. status=chat, action=none, targets=[].
-5. For find/click: use the UIA catalog when given; never invent a control that is not visible.
-6. Prefer honest "I'm not sure" over a wrong click.
+Internal process (do NOT print this process — only emit the JSON object below):
+Understand intent → scan screenshots → for describe/chat write natural answer; for find/click use catalog element_id.
 
 ## Coordinate system (critical)
 
@@ -301,7 +409,22 @@ function extractTextContent(
  */
 export function stripModelReasoning(text: string): string {
   if (!text) return "";
-  let t = String(text);
+  const original = String(text);
+  // Rescue quoted final answer before we strip planning lines that contain it
+  const earlyRescue = extractSpokenCore(original);
+  if (
+    earlyRescue &&
+    earlyRescue.length >= 20 &&
+    !isPlanningLeakText(earlyRescue) &&
+    isPlanningLeakText(original)
+  ) {
+    return earlyRescue
+      .replace(/\bthe user\b/gi, "you")
+      .replace(/\bThe user\b/g, "You")
+      .trim();
+  }
+
+  let t = original;
   // Closed / open think tags
   t = t
     .replace(/<think>[\s\S]*?<\/think>/gi, "")
@@ -313,6 +436,18 @@ export function stripModelReasoning(text: string): string {
     .replace(/<reflection>[\s\S]*?<\/reflection>/gi, "")
     .replace(/<think>[\s\S]*$/gi, "")
     .replace(/<thinking>[\s\S]*$/gi, "");
+
+  // Drop planning scaffolds (do not use "Start directly" here — that line often holds the answer)
+  t = t
+    .replace(
+      /(?:^|\n)\s*(?:\d+\.|[-*•])\s*\*?\*?(?:Formulate|Draft|Identify|Output|Voice|Truth)\b[^\n]*/gim,
+      "\n"
+    )
+    .replace(
+      /(?:^|\n)\s*\*?\*?(?:Formulate the response|Draft the response|Identify the main subject|Neo persona)[:\s][^\n]*/gim,
+      "\n"
+    )
+    .replace(/\bStart directly[.:]?\s*/gi, "");
 
   // Drop leading meta monologue (entire first paragraph if formal "the user…")
   t = t
@@ -335,16 +470,35 @@ export function stripModelReasoning(text: string): string {
     .replace(/[ \t]{2,}/g, " ")
     .trim();
 
-  // Prefer last paragraph that does not sound like lab notes
+  if (isPlanningLeakText(t)) {
+    const rescued = extractSpokenCore(t);
+    t = rescued && !isPlanningLeakText(rescued) ? rescued : "";
+  }
+
+  // Prefer last paragraph only when mixed with planning noise — never collapse
+  // full multi-section lessons (numbered how-tos / VS Code teach content).
   const paras = t
     .split(/\n{2,}/)
     .map((p) => p.trim())
     .filter(Boolean);
-  const useful = paras.filter((p) => !META_LEAK.test(p) && p.length > 12);
-  if (useful.length) t = useful[useful.length - 1];
-  else if (paras.length && META_LEAK.test(t)) t = "";
+  const useful = paras.filter(
+    (p) => !META_LEAK.test(p) && !isPlanningLeakText(p) && p.length > 12
+  );
+  const looksStructured =
+    useful.length >= 2 &&
+    (t.length > 280 ||
+      (t.match(/(?:^|\n)\s*\d+[).:]\s+\S+/gm) || []).length >= 2);
+  if (looksStructured) {
+    t = useful.join("\n\n");
+  } else if (useful.length && useful.length < paras.length) {
+    // Mixed leak + answer: keep the last clean paragraph
+    t = useful[useful.length - 1];
+  } else if (useful.length) {
+    t = useful.join("\n\n");
+  } else if (paras.length && (META_LEAK.test(t) || isPlanningLeakText(t))) {
+    t = "";
+  }
 
-  // Soft rewrite leftover third-person if a short clean answer remains
   t = t
     .replace(/\bthe user\b/gi, "you")
     .replace(/\bThe user\b/g, "You")
@@ -353,16 +507,20 @@ export function stripModelReasoning(text: string): string {
     .trim();
 
   if (META_LEAK.test(t) && t.length > 200) return "";
+  if (isPlanningLeakText(t)) return "";
   return t;
 }
 
 /** Pull first JSON object from model output (tolerates fences / leading prose). */
 export function extractJsonObject(text: string): unknown | null {
   if (!text) return null;
-  // Strip chain-of-thought wrappers some models emit before the final JSON.
-  const cleaned = stripModelReasoning(text)
-    .replace(/```json\s*/gi, "")
-    .replace(/```\s*/g, "")
+  // Lightweight clean only — do NOT run extractSpokenCore here (it steals quoted
+  // JSON values and breaks fenced ```json blocks used by VLMs).
+  const cleaned = String(text)
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/<thinking>[\s\S]*?<\/thinking>/gi, "")
+    .replace(/```(?:json)?\s*/gi, "")
+    .replace(/```/g, "")
     .trim();
 
   try {
@@ -603,7 +761,8 @@ export function isBrokenVisionAnswer(text: string): boolean {
     /main window is ['"]?neo/.test(t) ||
     /i looked at (?:the )?(?:image|screenshot) but (?:couldn'?t|cannot) find/.test(t) ||
     /unable to (?:locate|find) (?:any )?(?:matching )?(?:ui |user interface )?element/.test(t) ||
-    /no (?:ui )?elements? (?:were )?found (?:that )?match/.test(t)
+    /no (?:ui )?elements? (?:were )?found (?:that )?match/.test(t) ||
+    isPlanningLeakText(text)
   );
 }
 
@@ -935,7 +1094,7 @@ Next tool JSON:`;
   }
 
   /**
-   * Describe a cropped region (Alt+brush) in Neo's companion voice.
+   * Describe a cropped region (circle-explain) in Neo's companion voice.
    * Vision on the crop is authoritative — OCR labels are optional hints only.
    */
   async describeCrop(
@@ -956,9 +1115,10 @@ Next tool JSON:`;
           !/\b(storage\.googleapis|gstatic\.com|googleapis\.com)\b/i.test(n) &&
           !(!/\s/.test(n) && /\.(com|net|org|io)\//i.test(n))
       )
-      .slice(0, 8);
+      .slice(0, 6);
     void uiaCatalog;
 
+    // Keep user text short — long checklists cause models to "draft" instead of answer.
     const userContent: Array<Record<string, unknown>> = [
       {
         type: "image_url",
@@ -967,18 +1127,13 @@ Next tool JSON:`;
       {
         type: "text",
         text:
-          `I circled this region of my screen (${width}×${height} image).\n` +
-          "Look at the PIXELS. Explain the content of what I circled:\n" +
-          "- If it's a diagram, chart, slide, or figure: say what topic it teaches, name the main parts/labels you can read, and how they relate (2–5 sentences).\n" +
-          "- If it's a photo/illustration: describe the subject clearly.\n" +
-          "- If it's a quiz/question: answer it with brief reasoning.\n" +
-          "- If it's a normal UI control: say what it is and what it does.\n" +
+          `Image crop ${width}×${height}. What is shown here?\n` +
           (nameHint.length
-            ? `Optional OCR hints (may be wrong/noise — prefer the image): ${nameHint.join("; ")}.\n`
+            ? `OCR hints (ignore if junk): ${nameHint.join("; ")}.\n`
             : "") +
-          "Do NOT recite CDN hostnames, storage URLs, or browser chrome.\n" +
-          "Do NOT only list labels like a dump — interpret them.\n" +
-          "Reply as Neo in first person, natural spoken English. No JSON, no think tags, no \"the user\".",
+          "Answer in 2–5 spoken sentences as Neo. Name the topic and important labels. " +
+          "Ignore URLs and browser chrome. " +
+          "Your reply must be ONLY the final answer — no outlines, no drafting, no markdown.",
       },
     ];
 
@@ -987,23 +1142,24 @@ Next tool JSON:`;
         {
           role: "system",
           content:
-            NEO_COMPANION_PERSONA +
-            "\nWhen shown a crop, you explain the visible content (especially diagrams and figures). " +
-            "You never answer with only a comma-separated list of OCR strings or URLs.",
+            "You are Neo. You see one screenshot crop.\n" +
+            "Write ONLY the final spoken answer (2–5 plain sentences, first person).\n" +
+            "Never write planning text, bullet outlines, 'Formulate the response', 'Draft the response', or 'Neo persona'.\n" +
+            "Never list CDN hostnames. If unclear, say you need a tighter circle.",
         },
         { role: "user", content: userContent },
       ],
-      { max_tokens: 420, temperature: 0.25, preferProvider: "groq" }
+      { max_tokens: 280, temperature: 0.15, preferProvider: "groq" }
     );
 
     let answer = humanizeCompanionAnswer(rawText || "");
     if (
       !answer ||
+      isPlanningLeakText(answer) ||
       META_LEAK.test(answer) ||
       /<think/i.test(answer) ||
       /\bstorage\.googleapis\.com\b/i.test(answer)
     ) {
-      // Do not fall back to label dump — ask for a better crop
       answer =
         "I couldn't form a clear explanation of that figure. Circle the diagram a bit larger (skip the address bar) and I'll try again.";
     }
